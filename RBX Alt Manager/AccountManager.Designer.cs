@@ -646,12 +646,13 @@ namespace RBX_Alt_Manager
             this.ImportFolderButton.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.ImportFolderButton.FlatAppearance.BorderSize = 0;
             this.ImportFolderButton.Image = global::RBX_Alt_Manager.Properties.Resources.importIcon;
-            this.ImportFolderButton.ImageAlign = System.Drawing.ContentAlignment.BottomRight;
+            this.ImportFolderButton.ImageAlign = System.Drawing.ContentAlignment.MiddleCenter;
             this.ImportFolderButton.Location = new System.Drawing.Point(750, 6);
+            this.ImportFolderButton.AccessibleName = "Import accounts";
             this.ImportFolderButton.Name = "ImportFolderButton";
             this.ImportFolderButton.Size = new System.Drawing.Size(24, 24);
             this.ImportFolderButton.TabIndex = 1001;
-            this.SaveTooltip.SetToolTip(this.ImportFolderButton, "Import data from an old Roblox Account Manager folder");
+            this.SaveTooltip.SetToolTip(this.ImportFolderButton, "Import from a Roblox Account Manager folder");
             this.ImportFolderButton.UseVisualStyleBackColor = true;
             this.ImportFolderButton.Click += new System.EventHandler(this.ImportFolderButton_Click);
             // 

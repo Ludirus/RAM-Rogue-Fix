@@ -1967,7 +1967,7 @@ namespace RBX_Alt_Manager
         {
             using FolderBrowserDialog dialog = new FolderBrowserDialog
             {
-                Description = "Select old Roblox Account Manager folder",
+                Description = "Select your previous Roblox Account Manager folder",
                 ShowNewFolderButton = false
             };
 
