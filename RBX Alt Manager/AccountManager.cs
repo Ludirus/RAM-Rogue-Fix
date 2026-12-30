@@ -1319,20 +1319,46 @@ namespace RBX_Alt_Manager
 
             if (Combos == "/UC") return;
 
-            List<string> ComboList = new List<string>(Combos.Split('\n'));
+            List<string> ComboList = Combos
+                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Trim())
+                .Where(line => line.Contains(':'))
+                .ToList();
+
+            if (ComboList.Count == 0) return;
 
             var Size = new System.Numerics.Vector2(455, 485);
             AccountBrowser.CreateGrid(Size);
 
-            for (int i = 0; i < ComboList.Count; i++)
+            bulkUserPassToolStripMenuItem.Enabled = false;
+
+            try
             {
-                string Combo = ComboList[i];
+                for (int i = 0; i < ComboList.Count; i++)
+                {
+                    if (i > 0) await Task.Delay(8000);
 
-                if (!Combo.Contains(':')) continue;
+                    string Combo = ComboList[i];
+                    int sep = Combo.IndexOf(':');
+                    string user = Combo.Substring(0, sep).Trim();
+                    string pass = Combo.Substring(sep + 1);
 
-                var LoginTask = new AccountBrowser() { Index = i, Size = Size }.Login(Combo.Substring(0, Combo.IndexOf(':')), Combo.Substring(Combo.IndexOf(":") + 1));
+                    if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass)) continue;
 
-                if ((i + 1) % 2 == 0) await LoginTask;
+                    try
+                    {
+                        await new AccountBrowser() { Index = i, Size = Size }.Login(user, pass);
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.Logger.Error($"[bulkUserPass] Failed to login {user}: {ex}");
+                        MessageBox.Show($"Failed to login {user}:\n{ex.Message}", "Import by User:Pass", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+            }
+            finally
+            {
+                bulkUserPassToolStripMenuItem.Enabled = true;
             }
         }
 
