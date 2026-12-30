@@ -598,7 +598,7 @@
     <None Include="Resources\online.png" />
     <None Include="Nexus\Nexus.lua" />
     <Content Include="Resources\configIcon.png" />
-    <Content Include="Resources\donation.png" />
+    <Content Include="Resources\importIcon.png" />
     <None Include="Resources\icons8-history-32.png" />
     <None Include="Resources\handle.exe" />
     <Content Include="Resources\server_icon_white.ico" />

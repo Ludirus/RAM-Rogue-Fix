@@ -1963,8 +1963,268 @@ namespace RBX_Alt_Manager
         private void groupsToolStripMenuItem_Click(object sender, EventArgs e) =>
             MessageBox.Show("Groups can be sorted by naming them a number then whatever you want.\nFor example: You can put Group Apple on top by naming it '001 Apple' or '1Apple'.\nThe numbers will be hidden from the name but will be correctly sorted depending on the number.\nAccounts can also be dragged into groups.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
-        private void DonateButton_Click(object sender, EventArgs e) =>
-            Process.Start("https://ic3w0lf22.github.io/donate.html");
+        private void ImportFolderButton_Click(object sender, EventArgs e)
+        {
+            using FolderBrowserDialog dialog = new FolderBrowserDialog
+            {
+                Description = "Select old Roblox Account Manager folder",
+                ShowNewFolderButton = false
+            };
+
+            if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dialog.SelectedPath))
+                return;
+
+            string selectedDir = Path.GetFullPath(dialog.SelectedPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string currentDir = Path.GetFullPath(Environment.CurrentDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            if (string.Equals(selectedDir, currentDir, StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Select a different folder than the current Rogue Account Manager folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string accountFile = Path.Combine(selectedDir, "AccountData.json");
+
+            if (!File.Exists(accountFile))
+            {
+                string backupFile = Path.Combine(selectedDir, "AccountData.json.backup");
+                if (File.Exists(backupFile))
+                    accountFile = backupFile;
+                else
+                    accountFile = null;
+            }
+
+            string[] companionFiles =
+            {
+                "RecentGames.json",
+                "FavoriteGames.json",
+                "AccountControlData.json",
+                "CustomClientAppSettings.json",
+                "BrowserConfig.json",
+                "proxies.txt"
+            };
+
+            bool hasCompanion = companionFiles.Any(f => File.Exists(Path.Combine(selectedDir, f)));
+
+            if (accountFile == null && !hasCompanion)
+            {
+                MessageBox.Show("No AccountData.json or compatible data files were found in the selected folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            int added = 0;
+            int updated = 0;
+
+            if (accountFile != null)
+            {
+                byte[] data = File.ReadAllBytes(accountFile);
+                List<Account> importedAccounts = null;
+
+                if (data.Length >= Cryptography.RAMHeader.Length && new ReadOnlySpan<byte>(data, 0, Cryptography.RAMHeader.Length).SequenceEqual(Cryptography.RAMHeader))
+                {
+                    byte[] unlockedHash = null;
+
+                    while (true)
+                    {
+                        string password = PromptPasswordDialog("Import Old Data", "This AccountData.json is password-locked. Enter the password:");
+
+                        if (password == null)
+                            return;
+
+                        try
+                        {
+                            byte[] candidateHash = CryptoHash.Hash(password);
+                            byte[] decrypted = Cryptography.Decrypt(data, candidateHash);
+                            importedAccounts = JsonConvert.DeserializeObject<List<Account>>(Encoding.UTF8.GetString(decrypted));
+                            unlockedHash = candidateHash;
+                            break;
+                        }
+                        catch
+                        {
+                            MessageBox.Show("Incorrect password, please try again.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    }
+
+                    bool keepPasswordLock = Utilities.YesNoPrompt("Rogue Account Manager", "Keep password lock?", "Do you still want your account data to be password-locked?", false);
+
+                    PasswordHash = keepPasswordLock
+                        ? new ReadOnlyMemory<byte>(ProtectedData.Protect(unlockedHash, Array.Empty<byte>(), DataProtectionScope.CurrentUser))
+                        : Array.Empty<byte>();
+                }
+                else if (data.Length > 0)
+                {
+                    try
+                    {
+                        byte[] unprotected = ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser);
+                        importedAccounts = JsonConvert.DeserializeObject<List<Account>>(Encoding.UTF8.GetString(unprotected));
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            importedAccounts = JsonConvert.DeserializeObject<List<Account>>(Encoding.UTF8.GetString(data));
+                        }
+                        catch
+                        {
+                            MessageBox.Show("Failed to read AccountData.json from the selected folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            return;
+                        }
+                    }
+                }
+
+                if (importedAccounts != null)
+                {
+                    foreach (Account imported in importedAccounts)
+                    {
+                        if (imported == null || imported.UserID <= 0)
+                            continue;
+
+                        Account existing = AccountsList.FirstOrDefault(a => a.UserID == imported.UserID);
+
+                        if (existing != null)
+                        {
+                            if (!string.IsNullOrEmpty(imported.SecurityToken)) existing.SecurityToken = imported.SecurityToken;
+                            if (!string.IsNullOrEmpty(imported.Username)) existing.Username = imported.Username;
+                            if (!string.IsNullOrEmpty(imported.Password)) existing.Password = imported.Password;
+                            if (!string.IsNullOrEmpty(imported.Alias)) existing.Alias = imported.Alias;
+                            if (!string.IsNullOrEmpty(imported.Description)) existing.Description = imported.Description;
+                            if (!string.IsNullOrEmpty(imported.Group)) existing.Group = imported.Group;
+                            if (!string.IsNullOrEmpty(imported.BrowserTrackerID)) existing.BrowserTrackerID = imported.BrowserTrackerID;
+                            if (imported.LastUse > existing.LastUse) existing.LastUse = imported.LastUse;
+
+                            if (imported.Fields != null)
+                            {
+                                existing.Fields ??= new Dictionary<string, string>();
+                                foreach (var kv in imported.Fields)
+                                    if (!existing.Fields.ContainsKey(kv.Key) && !string.IsNullOrEmpty(kv.Value))
+                                        existing.Fields[kv.Key] = kv.Value;
+                            }
+
+                            updated++;
+                        }
+                        else
+                        {
+                            imported.Fields ??= new Dictionary<string, string>();
+                            AccountsList.Add(imported);
+                            added++;
+                        }
+                    }
+
+                    if (AccountsList.Count > 0)
+                    {
+                        LastValidAccount = AccountsList.OrderByDescending(a => a.LastUse).First();
+                        AccountsView.SetObjects(AccountsList);
+                        RefreshView();
+                    }
+
+                    SaveAccounts(true, true);
+                }
+            }
+
+            int copiedFiles = 0;
+
+            foreach (string fileName in companionFiles)
+            {
+                string src = Path.Combine(selectedDir, fileName);
+                string dst = Path.Combine(Environment.CurrentDirectory, fileName);
+
+                if (File.Exists(src) && !File.Exists(dst))
+                {
+                    try
+                    {
+                        File.Copy(src, dst, false);
+                        copiedFiles++;
+                    }
+                    catch { }
+                }
+            }
+
+            if ((RecentGames == null || RecentGames.Count == 0) && File.Exists(RecentGamesFilePath))
+                LoadRecentGames();
+
+            string summary = $"Imported {added} account(s)";
+            if (updated > 0) summary += $", updated {updated} existing account(s)";
+            if (copiedFiles > 0) summary += $", and copied {copiedFiles} data file(s)";
+            summary += ".";
+
+            MessageBox.Show(summary, "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private static string PromptPasswordDialog(string caption, string promptText)
+        {
+            using Form prompt = new Form
+            {
+                Width = 380,
+                Height = 150,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowIcon = false,
+                Text = caption,
+                StartPosition = FormStartPosition.CenterParent,
+                BackColor = ThemeEditor.FormsBackground,
+                ForeColor = ThemeEditor.FormsForeground
+            };
+
+            SetDarkBar(prompt.Handle);
+
+            Label label = new Label
+            {
+                Left = 14,
+                Top = 12,
+                MaximumSize = new Size(336, 0),
+                AutoSize = true,
+                Text = promptText,
+                BackColor = ThemeEditor.LabelTransparent ? Color.Transparent : ThemeEditor.LabelBackground,
+                ForeColor = ThemeEditor.LabelForeground
+            };
+
+            TextBox input = new TextBox
+            {
+                Left = 14,
+                Top = 44,
+                Width = 336,
+                PasswordChar = '*',
+                BackColor = ThemeEditor.TextBoxesBackground,
+                ForeColor = ThemeEditor.TextBoxesForeground
+            };
+
+            Button okButton = new Button
+            {
+                Text = "OK",
+                Left = 190,
+                Top = 78,
+                Width = 76,
+                DialogResult = DialogResult.OK,
+                FlatStyle = ThemeEditor.ButtonStyle,
+                BackColor = ThemeEditor.ButtonsBackground,
+                ForeColor = ThemeEditor.ButtonsForeground
+            };
+            okButton.FlatAppearance.BorderColor = ThemeEditor.ButtonsBorder;
+
+            Button cancelButton = new Button
+            {
+                Text = "Cancel",
+                Left = 274,
+                Top = 78,
+                Width = 76,
+                DialogResult = DialogResult.Cancel,
+                FlatStyle = ThemeEditor.ButtonStyle,
+                BackColor = ThemeEditor.ButtonsBackground,
+                ForeColor = ThemeEditor.ButtonsForeground
+            };
+            cancelButton.FlatAppearance.BorderColor = ThemeEditor.ButtonsBorder;
+
+            prompt.Controls.Add(label);
+            prompt.Controls.Add(input);
+            prompt.Controls.Add(okButton);
+            prompt.Controls.Add(cancelButton);
+            prompt.AcceptButton = okButton;
+            prompt.CancelButton = cancelButton;
+            prompt.Rescale();
+
+            return prompt.ShowDialog(Instance) == DialogResult.OK ? input.Text : null;
+        }
 
         private void ConfigButton_Click(object sender, EventArgs e)
         {
