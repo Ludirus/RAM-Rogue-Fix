@@ -4,7 +4,6 @@ using Microsoft.Win32;
 using Microsoft.WindowsAPICodePack.Dialogs;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using PuppeteerSharp;
 using RBX_Alt_Manager.Classes;
 using RBX_Alt_Manager.Forms;
 using RBX_Alt_Manager.Properties;
@@ -56,6 +55,7 @@ namespace RBX_Alt_Manager
         private ServerList ServerListForm;
         private AccountUtils UtilsForm;
         private ImportForm ImportAccountsForm;
+        private QuickLoginForm QuickLoginAccountsForm;
         private AccountFields FieldsForm;
         private ThemeEditor ThemeForm;
         private AccountControl ControlForm;
@@ -65,7 +65,6 @@ namespace RBX_Alt_Manager
         public static bool IsTeleport = false;
         public static bool UseOldJoin = false;
         public static bool ShuffleJobID = false;
-        private static bool PuppeteerSupported;
         public static string CurrentVersion;
         public OLVListItem SelectedAccountItem { get; private set; }
         private WebServer AltManagerWS;
@@ -79,6 +78,7 @@ namespace RBX_Alt_Manager
         public static IniSection AccountControl;
         public static IniSection Watcher;
         public static IniSection Prompts;
+        public static IniSection Login;
 
         private static Mutex rbxMultiMutex;
         private readonly static object saveLock = new object();
@@ -117,6 +117,7 @@ namespace RBX_Alt_Manager
             AccountControl = IniSettings.Section("AccountControl");
             Watcher = IniSettings.Section("Watcher");
             Prompts = IniSettings.Section("Prompts");
+            Login = IniSettings.Section("Login");
 
             if (!General.Exists("CheckForUpdates")) General.Set("CheckForUpdates", "true");
             if (!General.Exists("AccountJoinDelay")) General.Set("AccountJoinDelay", "8");
@@ -145,7 +146,10 @@ namespace RBX_Alt_Manager
             if (!General.Exists("PresenceUpdateRate")) General.Set("PresenceUpdateRate", "5");
             if (!General.Exists("UnlockFPS")) General.Set("UnlockFPS", "false");
             if (!General.Exists("MaxFPSValue")) General.Set("MaxFPSValue", "120");
-            if (!General.Exists("UseCefSharpBrowser")) General.Set("UseCefSharpBrowser", "false");
+
+            if (!Login.Exists("PersistentProfile")) Login.Set("PersistentProfile", "false");
+            if (!Login.Exists("StealthMode")) Login.Set("StealthMode", "true");
+            if (!Login.Exists("ManualBinaryPath")) Login.Set("ManualBinaryPath", "");
 
             if (!Developer.Exists("DevMode")) Developer.Set("DevMode", "false");
             if (!Developer.Exists("EnableWebServer")) Developer.Set("EnableWebServer", "false");
@@ -650,6 +654,7 @@ namespace RBX_Alt_Manager
             ServerListForm = new ServerList();
             UtilsForm = new AccountUtils();
             ImportAccountsForm = new ImportForm();
+            QuickLoginAccountsForm = new QuickLoginForm();
             FieldsForm = new AccountFields();
             ThemeForm = new ThemeEditor();
             RGForm = new RecentGamesForm();
@@ -843,6 +848,7 @@ namespace RBX_Alt_Manager
             ServerListForm.ApplyTheme();
             UtilsForm.ApplyTheme();
             ImportAccountsForm.ApplyTheme();
+            QuickLoginAccountsForm.ApplyTheme();
             FieldsForm.ApplyTheme();
             ThemeForm.ApplyTheme();
             RGForm.ApplyTheme();
@@ -1146,105 +1152,59 @@ namespace RBX_Alt_Manager
             return Reply("404 not found", false, 404);
         }
 
+        public void SetChromiumDownloadState(bool active, int percentage)
+        {
+            IsDownloadingChromium = active;
+
+            this.InvokeIfRequired(() =>
+            {
+                Add.Visible = !active;
+                Remove.Visible = !active;
+                DownloadProgressBar.Visible = active;
+                DLChromiumLabel.Visible = active;
+                DownloadProgressBar.Value = Math.Max(0, Math.Min(100, percentage));
+            });
+        }
+
         private void AccountManager_Shown(object sender, EventArgs e)
         {
             if (!UpdateMultiRoblox() && !General.Get<bool>("HideRbxAlert"))
                 MessageBox.Show("WARNING: Roblox is currently running, multi roblox will not work until you restart the account manager with roblox closed.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
-            int Major = Environment.OSVersion.Version.Major, Minor = Environment.OSVersion.Version.Minor;
-
-            PuppeteerSupported = !(Major < 6 || (Major == 6 && Minor <= 1));
-
-            if (General.Get<bool>("UseCefSharpBrowser")) PuppeteerSupported = false;
-
-            if (!PuppeteerSupported)
+            if (!Login.Get<bool>("PersistentProfile") && Directory.Exists(ChromiumInstaller.ProfilesDir))
             {
-                AddAccountsStrip.Items.Remove(bulkUserPassToolStripMenuItem);
-                AddAccountsStrip.Items.Remove(customURLJSToolStripMenuItem);
-                OpenBrowserStrip.Items.Remove(URLJSToolStripMenuItem);
-                OpenBrowserStrip.Items.Remove(joinGroupToolStripMenuItem);
+                try
+                {
+                    foreach (string dir in Directory.GetDirectories(ChromiumInstaller.ProfilesDir))
+                    {
+                        string name = Path.GetFileName(dir);
+                        if (name.StartsWith("_login", StringComparison.Ordinal) || name.StartsWith("_session", StringComparison.Ordinal))
+                            try { Directory.Delete(dir, true); } catch { }
+                    }
+                }
+                catch { }
             }
 
-            if (PuppeteerSupported && (!Directory.Exists(AccountBrowser.Fetcher.DownloadsFolder) || Directory.GetDirectories(AccountBrowser.Fetcher.DownloadsFolder).Length == 0))
+            if (string.IsNullOrWhiteSpace(Login.Get("ManualBinaryPath")) && string.IsNullOrEmpty(ChromiumInstaller.GetCachedBinary()) && string.IsNullOrEmpty(ChromiumInstaller.FindSystemChromium()))
             {
-                Add.Visible = false;
-                Remove.Visible = false;
-                DownloadProgressBar.Visible = true;
-                DLChromiumLabel.Visible = true;
-
                 Task.Run(async () =>
                 {
-                    IsDownloadingChromium = true;
+                    SetChromiumDownloadState(true, 0);
 
-                    void DownloadProgressChanged(object s, DownloadProgressChangedEventArgs e) => DownloadProgressBar.InvokeIfRequired(() => { DownloadProgressBar.Value = e.ProgressPercentage; });
-
-                    AccountBrowser.Fetcher.DownloadProgressChanged += DownloadProgressChanged;
-                    await AccountBrowser.Fetcher.DownloadAsync(BrowserFetcher.DefaultChromiumRevision);
-                    AccountBrowser.Fetcher.DownloadProgressChanged -= DownloadProgressChanged;
-
-                    IsDownloadingChromium = false;
-
-                    this.InvokeIfRequired(() =>
+                    try
                     {
-                        Add.Visible = true;
-                        Remove.Visible = true;
-                        DownloadProgressBar.Visible = false;
-                        DLChromiumLabel.Visible = false;
-                    });
+                        Progress<float> progress = new Progress<float>(p => SetChromiumDownloadState(true, (int)Math.Max(0, Math.Min(100, p * 100f))));
+                        await ChromiumInstaller.EnsureChromiumAsync(progress);
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.Logger.Error($"[AccountManager_Shown] Failed to download Chromium: {ex}");
+                    }
+                    finally
+                    {
+                        SetChromiumDownloadState(false, 0);
+                    }
                 });
-            }
-            else if (!PuppeteerSupported)
-            {
-                FileInfo Cef = new FileInfo(Path.Combine(Environment.CurrentDirectory, "x86", "CefSharp.dll"));
-
-                if (Cef.Exists)
-                {
-                    FileVersionInfo Info = FileVersionInfo.GetVersionInfo(Cef.FullName);
-
-                    if (Info.ProductMajorPart != 109)
-                        try { Directory.GetParent(Cef.FullName).RecursiveDelete(); } catch { }
-                }
-
-                if (!Directory.Exists(Path.Combine(Environment.CurrentDirectory, "x86")))
-                {
-                    var Existing = new DirectoryInfo(Path.Combine(Environment.CurrentDirectory, "x86"));
-
-                    DLChromiumLabel.Text = "Downloading CefSharp...";
-
-                    Add.Visible = false;
-                    Remove.Visible = false;
-                    DownloadProgressBar.Visible = true;
-                    DLChromiumLabel.Visible = true;
-
-                    Task.Run(async () =>
-                    {
-                        IsDownloadingChromium = true;
-
-                        using HttpClient client = new HttpClient();
-
-                        string FileName = Path.GetTempFileName(), DownloadUrl = Resources.CefSharpDownload;
-
-                        var TotalDownloadSize = (await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, DownloadUrl))).Content.Headers.ContentLength.Value;
-                        Progress<float> progress = new Progress<float>(progress => DownloadProgressBar.InvokeIfRequired(() => DownloadProgressBar.Value = (int)(progress * 100)));
-
-                        using (var file = new FileStream(FileName, FileMode.Create, FileAccess.Write, FileShare.None))
-                            await client.DownloadAsync(DownloadUrl, file, progress);
-
-                        if (Existing.Exists) Existing.RecursiveDelete();
-
-                        System.IO.Compression.ZipFile.ExtractToDirectory(FileName, Environment.CurrentDirectory);
-
-                        IsDownloadingChromium = false;
-
-                        this.InvokeIfRequired(() =>
-                        {
-                            Add.Visible = true;
-                            Remove.Visible = true;
-                            DownloadProgressBar.Visible = false;
-                            DLChromiumLabel.Visible = false;
-                        });
-                    });
-                }
             }
 
             if (AccountControl.Get<bool>("StartOnLaunch"))
@@ -1306,83 +1266,50 @@ namespace RBX_Alt_Manager
 
         private async void Add_Click(object sender, EventArgs e)
         {
-            if (PuppeteerSupported)
+            Add.Enabled = false;
+
+            try
             {
-                Add.Enabled = false;
+                await new AccountBrowser().Login();
+            }
+            catch (Exception x)
+            {
+                Program.Logger.Error($"[Add_Click] An error was encountered attempting to login: {x}");
 
-                try { await new AccountBrowser().Login(); }
-                catch (Exception x)
+                if (Directory.Exists(ChromiumInstaller.ChromiumDir) && Utilities.YesNoPrompt("An error was encountered attempting to login", "You may have a corrupted chromium installation", "Would you like to re-install chromium?", false))
                 {
-                    Program.Logger.Error($"[Add_Click] An error was encountered attempting to login: {x}");
-
-                    if (Utilities.YesNoPrompt($"An error was encountered attempting to login", "You may have a corrupted chromium installation", "Would you like to re-install chromium?", false))
+                    try { Directory.Delete(ChromiumInstaller.ChromiumDir, true); }
+                    catch
                     {
                         MessageBox.Show("Roblox Account Manager will now close since it can't delete the folder while it's in use.", "", MessageBoxButtons.OK, MessageBoxIcon.Information);
-
-                        if (Directory.GetFiles(AccountBrowser.Fetcher.DownloadsFolder).Length <= 1 && Directory.GetDirectories(AccountBrowser.Fetcher.DownloadsFolder).Length <= 1)
-                            Process.Start("cmd.exe", $"/c rmdir /s /q \"{AccountBrowser.Fetcher.DownloadsFolder}\"");
-                        else
-                            Process.Start("explorer.exe", "/select, " + AccountBrowser.Fetcher.DownloadsFolder);
-
+                        Process.Start("cmd.exe", $"/c rmdir /s /q \"{ChromiumInstaller.ChromiumDir}\"");
                         Environment.Exit(0);
                     }
                 }
-
-                Add.Enabled = true;
+                else
+                {
+                    MessageBox.Show(x.Message, "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             }
-            else
-                CefBrowser.Instance.Login();
+
+            Add.Enabled = true;
         }
 
         private void DownloadProgressBar_Click(object sender, EventArgs e)
         {
-            static void ShowManualInstallInstructions()
-            {
-                string Temp = Path.Combine(Path.GetTempPath(), "manual install instructions.html");
-
-                string DownloadLink = PuppeteerSupported ? (string)typeof(BrowserFetcher).GetMethod("GetDownloadURL", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { AccountBrowser.Fetcher.Product, AccountBrowser.Fetcher.Platform, AccountBrowser.Fetcher.DownloadHost, BrowserFetcher.DefaultChromiumRevision }) : Resources.CefSharpDownload;
-                string Directory = PuppeteerSupported ? Path.Combine(AccountBrowser.Fetcher.DownloadsFolder, $"{AccountBrowser.Fetcher.Platform}-{BrowserFetcher.DefaultChromiumRevision}") : Path.Combine(Environment.CurrentDirectory);
-
-                File.WriteAllText(Temp, string.Format(Resources.ManualInstallHTML, PuppeteerSupported ? "Chromium" : "CefSharp", DownloadLink, PuppeteerSupported ? "chrome-win" : "x86", Directory));
-
-                Process.Start(new ProcessStartInfo(Temp) { UseShellExecute = true });
-                Process.Start(new ProcessStartInfo("cmd") { Arguments = $"/c mkdir \"{Directory}\"", CreateNoWindow = true });
-            }
-
-            if (TaskDialog.IsPlatformSupported)
-            {
-                TaskDialog Dialog = new TaskDialog()
-                {
-                    Caption = "Add Account",
-                    InstructionText = $"{(PuppeteerSupported ? "Chromium" : "CefSharp")} is still being downloaded",
-                    Text = "If this is not working for you, you can choose to manually install",
-                    Icon = TaskDialogStandardIcon.Information
-                };
-
-                TaskDialogButton Manual = new TaskDialogButton("Manual", "Download Manually");
-                TaskDialogButton Wait = new TaskDialogButton("Wait", "Wait");
-
-                Wait.Click += (s, e) => Dialog.Close();
-                Manual.Click += (s, e) =>
-                {
-                    Dialog.Close();
-
-                    ShowManualInstallInstructions();
-                };
-
-                Dialog.Controls.Add(Manual);
-                Dialog.Controls.Add(Wait);
-                Wait.Default = true;
-
-                Dialog.Show();
-            }
-            else if (MessageBox.Show($"{(PuppeteerSupported ? "Chromium" : "CefSharp")} is still downloading, you may have to wait a while before adding an account.\n\nNot working? You can choose to manually install by pressing \"Yes\"", "Roblox Account Manager", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information) == DialogResult.Yes)
-                ShowManualInstallInstructions();
+            MessageBox.Show("Chromium is currently being downloaded. If this fails, an installed Chrome or Microsoft Edge browser will be used automatically.", "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void DLChromiumLabel_Click(object sender, EventArgs e) => DownloadProgressBar_Click(sender, e);
 
         private void manualToolStripMenuItem_Click(object sender, EventArgs e) => Add.PerformClick();
+
+        private void quickLoginAddToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            QuickLoginAccountsForm.Show();
+            QuickLoginAccountsForm.WindowState = FormWindowState.Normal;
+            QuickLoginAccountsForm.BringToFront();
+        }
 
         private void addAccountsToolStripMenuItem_Click(object sender, EventArgs e) => Add.PerformClick();
 
@@ -1592,7 +1519,7 @@ namespace RBX_Alt_Manager
 
         private void AccountManager_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (IsDownloadingChromium && !Utilities.YesNoPrompt("Roblox Account Manager", $"{(PuppeteerSupported ? "Chromium" : "CefSharp")} is still being downloaded, exiting may corrupt your chromium installation and prevent account manager from working", "Exit anyways?", false))
+            if (IsDownloadingChromium && !Utilities.YesNoPrompt("Roblox Account Manager", "Chromium is still being downloaded, exiting may corrupt your chromium installation and prevent account manager from working", "Exit anyways?", false))
             {
                 e.Cancel = true;
 
@@ -1778,21 +1705,15 @@ namespace RBX_Alt_Manager
 
         private void OpenBrowser_Click(object sender, EventArgs e)
         {
-            if (PuppeteerSupported)
-                foreach (Account account in AccountsView.SelectedObjects)
-                    new AccountBrowser(account);
-            else if (!PuppeteerSupported && SelectedAccount != null)
-                CefBrowser.Instance.EnterBrowserMode(SelectedAccount);
+            foreach (Account account in AccountsView.SelectedObjects)
+                new AccountBrowser(account);
         }
 
         private void customURLToolStripMenuItem_Click(object sender, EventArgs e)
         {
             if (Uri.TryCreate(ShowDialog("URL", "Open Browser"), UriKind.Absolute, out Uri Link))
-                if (PuppeteerSupported)
-                    foreach (Account account in AccountsView.SelectedObjects)
-                        new AccountBrowser(account, Link.ToString(), string.Empty);
-                else if (!PuppeteerSupported && SelectedAccount != null)
-                    CefBrowser.Instance.EnterBrowserMode(SelectedAccount, Link.ToString());
+                foreach (Account account in AccountsView.SelectedObjects)
+                    new AccountBrowser(account, Link.ToString(), string.Empty);
         }
 
         private void URLJSToolStripMenuItem_Click(object sender, EventArgs e)
@@ -1813,9 +1734,10 @@ namespace RBX_Alt_Manager
             if (Uri.TryCreate(ShowDialog("Group Link", "Open Browser"), UriKind.Absolute, out Uri Link))
             {
                 foreach (Account account in AccountsView.SelectedObjects)
-                    new AccountBrowser(account, Link.ToString(), PostNavigation: async (page) =>
+                    new AccountBrowser(account, Link.ToString(), PostNavigation: async (cdp) =>
                     {
-                        await (await page.WaitForSelectorAsync("#group-join-button", new WaitForSelectorOptions() { Timeout = 12000 })).ClickAsync();
+                        if (await cdp.WaitForSelectorAsync("#group-join-button, .actions-btn-container .actions-btn", 40))
+                            await cdp.EvalAsync("var b = document.querySelector('#group-join-button, .actions-btn-container .actions-btn'); if (b) b.click();");
                     });
             }
         }
@@ -1837,7 +1759,7 @@ namespace RBX_Alt_Manager
                 for (int i = 0; i < Math.Min(Count, 15); i++) {
                     var Browser = new AccountBrowser() { Size = Size, Index = i };
 
-                    _ = Browser.LaunchBrowser(Url: Link.ToString(), Script: Script, PostNavigation: async (p) => await Browser.LoginTask(p));
+                    _ = Browser.LaunchBrowser(Url: Link.ToString(), Script: Script, WatchLogin: true);
                 }
             }
         }

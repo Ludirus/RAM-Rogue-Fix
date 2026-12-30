@@ -1,337 +1,397 @@
-﻿using CefSharp;
-using CefSharp.WinForms;
+﻿using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using PuppeteerExtraSharp;
-using PuppeteerExtraSharp.Plugins.ExtraStealth;
-using PuppeteerSharp;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Numerics;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using WebSocketSharp;
 using Yove.Proxy;
 
 namespace RBX_Alt_Manager.Classes
 {
     internal class AccountBrowser
     {
-        public static BrowserFetcher Fetcher = new BrowserFetcher(Product.Chrome);
+        private const string RobloxLoginUrl = "https://www.roblox.com/login";
+        private const string RobloxHomeUrl = "https://www.roblox.com/home";
+        private const int LoginPollMs = 500;
+        private const int LoginPollTicks = 480;
 
         private static Dictionary<int, Vector2> ScreenGrid;
+        private static readonly string[] LastRunFiles = { "Current Session", "Current Tabs", "Last Session", "Last Tabs" };
 
-        private readonly Dictionary<string, string> Images = new Dictionary<string, string>();
-        private readonly HashSet<string> Solved = new HashSet<string>();
-        private ProxyClient Proxy = null;
-        private string Password;
-
-        public Browser browser;
-        public Page page;
-        public Vector2 Size = new Vector2(880, 740), Position;
+        private ProxyClient Proxy;
+        public Vector2 Size = new Vector2(880, 740);
+        public Vector2 Position;
         public int Index = -1;
 
         public AccountBrowser() { }
 
-        public AccountBrowser(Account account, string Url = null, string Script = null, Func<Page, Task> PostNavigation = null)
+        public AccountBrowser(Account account, string Url = null, string Script = null, Func<CdpClient, Task> PostNavigation = null)
         {
-            _ = LaunchBrowser(Url ?? string.Empty, Script: Script, PostNavigation: PostNavigation, PostPageCreation: () => page.SetCookieAsync(new CookieParam
-            {
-                Name = ".ROBLOSECURITY",
-                Domain = ".roblox.com",
-                Expires = (DateTime.Now.AddYears(1) - DateTime.MinValue).TotalSeconds,
-                HttpOnly = true,
-                Secure = true,
-                Url = "https://roblox.com",
-                Value = account.SecurityToken
-            }));
+            _ = OpenAccountBrowserSafeAsync(account, Url, Script, PostNavigation);
         }
 
-        public async Task LaunchBrowser(string Url = "https://roblox.com/", Func<Task> PostPageCreation = null, Func<Page, Task> PostNavigation = null, string Script = null, string[] Arguments = null)
+        private async Task OpenAccountBrowserSafeAsync(Account account, string url, string script, Func<CdpClient, Task> postNavigation)
         {
-            if (string.IsNullOrEmpty(Url)) Url = "https://roblox.com/";
+            try
+            {
+                await OpenAccountBrowserAsync(account, url, script, postNavigation).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Program.Logger.Error($"[AccountBrowser] Failed to open browser: {ex}");
+                AccountManager.Instance?.InvokeIfRequired(() => MessageBox.Show(ex.Message, "Open Browser", MessageBoxButtons.OK, MessageBoxIcon.Error));
+            }
+        }
 
-            if (Position != null && Index >= 0 && ScreenGrid != null && ScreenGrid.Count > 0)
-                Position = ScreenGrid[Index % (ScreenGrid.Count - 1)];
-            else
-                Position = new Vector2(Screen.PrimaryScreen.WorkingArea.Width / 2 - (Size.X / 2), Screen.PrimaryScreen.WorkingArea.Height / 2 - (Size.Y / 2));
+        private async Task OpenAccountBrowserAsync(Account account, string url, string script, Func<CdpClient, Task> postNavigation)
+        {
+            if (account == null || string.IsNullOrWhiteSpace(account.SecurityToken))
+                return;
 
-            List<string> Args = new List<string>(Arguments ?? new string[] { "--disable-web-security" });
+            string token = NormalizeSecurityToken(account.SecurityToken);
+            string targetUrl = string.IsNullOrEmpty(url) ? RobloxHomeUrl : url;
+            bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
+            bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
+            string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
+            string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
+            string profileDir = Path.Combine(ChromiumInstaller.ProfilesDir, account.UserID.ToString());
 
-            string ExtensionPath = Path.Combine(Environment.CurrentDirectory, "extension");
-            string ConfigPath = Path.Combine(Environment.CurrentDirectory, "BrowserConfig.json");
-            BrowserConfig Config = null;
+            if (!persistent)
+                WipeDirectory(profileDir);
 
-            if (Directory.Exists(ExtensionPath))
-                Args.AddRange(new string[] { $@"--disable-extensions-except=""{ExtensionPath}""", $@"--load-extension=""{ExtensionPath}""" });
-            if (File.Exists(ConfigPath))
-                File.ReadAllText(ConfigPath).TryParseJson(out Config);
+            bool needsLiveCdp = !string.IsNullOrEmpty(script) || postNavigation != null;
 
-            if (Config?.CustomArguments != null) Args.AddRange(Config.CustomArguments);
+            if (!needsLiveCdp)
+            {
+                (Process planter, int? port) = await SpawnBrowserAsync(binary, profileDir, "about:blank", true, stealth, null).ConfigureAwait(false);
 
-            if (Arguments == null)
-                Args.AddRange(new string[] { $"--window-size=\"{(int)Size.X},{(int)Size.Y}\"", $"--window-position=\"{(int)Position.X},{(int)Position.Y}\"" });
-
-            string ProxiesPath = Path.Combine(Environment.CurrentDirectory, "proxies.txt");
-            string ProxyString = string.Empty, Username = string.Empty, Password = string.Empty;
-
-            if (AccountManager.General.Get<bool>("UseProxies") && File.Exists(ProxiesPath))
-            { // Format: [optional protocol://]ip:port@user:pass / socks5://1.2.3.4:999@user:pass
-                Random Rng = new Random();
-                int Timeout = AccountManager.General.Exists("ProxyTimeout") ? AccountManager.General.Get<int>("ProxyTimeout") : 3000;
-                int Limit = AccountManager.General.Exists("ProxyTestLimit") ? AccountManager.General.Get<int>("ProxyTestLimit") : 10;
-                List<string> Proxies = File.ReadAllLines(ProxiesPath).ToList();
-
-                Proxies.OrderBy(x => Rng.Next());
-
-                for (int i = 0; i < Limit; i++)
+                if (!port.HasValue)
                 {
-                    if (i > Proxies.Count - 1) break;
-
-                    ProxyString = Proxies[i];
-
-                    string _Proxy = ProxyString;
-
-                    if (_Proxy.Contains("://"))
-                        _Proxy = _Proxy.Substring(_Proxy.IndexOf("://") + 3);
-
-                    Uri ProxyUrl = new Uri($"http://{(_Proxy.Contains("@") ? _Proxy.Substring(0, _Proxy.IndexOf('@')) : _Proxy)}");
-
-                    if (ProxyString.Contains("@") && ProxyString.Substring(ProxyString.IndexOf('@')).Contains(':'))
-                    {
-                        string Combo = ProxyString.Substring(ProxyString.IndexOf('@') + 1);
-
-                        ProxyString = ProxyString.Substring(0, ProxyString.IndexOf('@'));
-                        Username = Combo.Substring(0, Combo.IndexOf(':'));
-                        Password = Combo.Substring(Combo.IndexOf(':') + 1);
-                    }
-
-                    ProxyType Protocol = ProxyType.Http;
-
-                    if (ProxyString.StartsWith("socks5://"))
-                        Protocol = ProxyType.Socks5;
-                    else if (ProxyString.StartsWith("socks4://"))
-                        Protocol = ProxyType.Socks4;
-
-                    Proxy = new ProxyClient(ProxyUrl.Host, ProxyUrl.Port, Username, Password, Protocol);
-
-                    using (var Handler = new HttpClientHandler() { Proxy = Proxy })
-                    using (var Client = new HttpClient(Handler) { Timeout = TimeSpan.FromMilliseconds(Timeout) })
-                        try { (await Client.GetAsync("https://auth.roblox.com/")).EnsureSuccessStatusCode(); } catch { ProxyString = string.Empty; }
-
-                    if (!string.IsNullOrEmpty(ProxyString)) break;
+                    KillProcess(planter);
+                    throw new Exception(CdpClient.BrowserDidNotOpenMessage);
                 }
 
-                if (!string.IsNullOrEmpty(ProxyString))
+                try
                 {
-                    ProxyString = Proxy?.GetProxy(null).Authority ?? ProxyString;
+                    using CdpClient cdp = await CdpClient.ConnectAsync(port.Value).ConfigureAwait(false);
 
-                    if (ProxyString.StartsWith("http://") || ProxyString.StartsWith("https://"))
-                        ProxyString = ProxyString.Substring(ProxyString.IndexOf("://") + 3);
+                    if (stealth)
+                        try { await cdp.InjectStealthAsync().ConfigureAwait(false); } catch { }
 
-                    Args.Add($"--proxy-server={ProxyString}");
+                    await PlantSessionAsync(cdp, token).ConfigureAwait(false);
+                    await cdp.CloseBrowserAsync().ConfigureAwait(false);
                 }
+                finally
+                {
+                    await WaitForExitOrKillAsync(planter, 10000).ConfigureAwait(false);
+                }
+
+                (Process viewer, _) = await SpawnBrowserAsync(binary, profileDir, targetUrl, false, stealth, null).ConfigureAwait(false);
+
+                if (!persistent)
+                    _ = WatchAndWipeProfileAsync(viewer, profileDir);
+
+                return;
             }
 
-            var Options = new LaunchOptions { Headless = false, DefaultViewport = null, Args = Args.ToArray(), IgnoreHTTPSErrors = true };
-
-            await Fetcher.DownloadAsync(BrowserFetcher.DefaultChromiumRevision);
-
-            browser = (Browser)await new PuppeteerExtra().Use(new StealthPlugin()).LaunchAsync(Options);
-            page = (Page)(await browser.PagesAsync())[0];
-
-            if (Proxy != null) browser.Disconnected += (s, e) => Proxy.Dispose();
-
-            await page.SetUserAgentAsync("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/111.0.0.0 Safari/537.36");
-
-            if (Config?.PreNavigateActions != null)
-                foreach (var action in Config.PreNavigateActions)
-                {
-                    if (!Uri.IsWellFormedUriString(action.Key, UriKind.Absolute)) continue;
-
-                    await page.GoToAsync(action.Key);
-                    await page.EvaluateExpressionAsync(action.Value);
-                }
-
-            if (Config?.PreNavigateScripts != null)
-                foreach (var script in Config.PreNavigateScripts)
-                    await page.EvaluateExpressionAsync(script);
-
-            if (PostPageCreation != null) try { await PostPageCreation(); } catch { }
-
-            try { await page.GoToAsync(Url, new NavigationOptions { Referer = "https://google.com/", Timeout = 300000 }); } catch { }
-
-            if (!string.IsNullOrEmpty(Script)) await page.EvaluateExpressionAsync(Script);
-
-            page.FrameAttached += Page_FrameAttached;
-
-            if (PostNavigation != null) try { await PostNavigation(page); } catch { }
-
-            if (Config?.PostNavigateScripts != null)
-                foreach (var script in Config.PostNavigateScripts)
-                    await page.EvaluateExpressionAsync(script);
+            await LaunchBrowser(targetUrl,
+                PostPageCreation: async cdp => await PlantSessionAsync(cdp, token).ConfigureAwait(false),
+                PostNavigation: postNavigation,
+                Script: script,
+                ProfileDir: profileDir,
+                Persistent: persistent).ConfigureAwait(false);
         }
 
-        public async Task Login(string Username = "", string Password = "", string[] Arguments = null) => await LaunchBrowser("https://roblox.com/login", Arguments: Arguments, PostNavigation: async (page) => await LoginTask(page, Username, Password));
-
-        public async Task LoginTask(Page page, string Username = "", string Password = "")
+        public async Task LaunchBrowser(
+            string Url = "https://roblox.com/",
+            Func<CdpClient, Task> PostPageCreation = null,
+            Func<CdpClient, Task> PostNavigation = null,
+            string Script = null,
+            string[] Arguments = null,
+            string ProfileDir = null,
+            bool Persistent = false,
+            bool WatchLogin = false)
         {
-            page.RequestFinished += Page_RequestFinished;
+            if (string.IsNullOrEmpty(Url))
+                Url = "https://roblox.com/";
 
-            await page.EvaluateExpressionAsync(@"document.body.classList.remove(""light-theme"");document.body.classList.add(""dark-theme"");");
+            bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
+            string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
+            string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
+            string profile = ProfileDir ?? Path.Combine(ChromiumInstaller.ProfilesDir, $"_session_{Guid.NewGuid():N}");
+
+            if (!Persistent)
+                WipeDirectory(profile);
+
+            BrowserConfig config = LoadBrowserConfig();
+            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, Arguments, config).ConfigureAwait(false);
+
+            if (!port.HasValue)
+            {
+                KillProcess(browserProcess);
+                if (!Persistent) WipeDirectory(profile);
+                throw new Exception(CdpClient.BrowserDidNotOpenMessage);
+            }
 
             try
             {
-                if (!string.IsNullOrEmpty(Username) && await page.WaitForSelectorAsync("#login-username", new WaitForSelectorOptions() { Timeout = 5000 }) != null)
-                    await page.TypeAsync("#login-username", Username);
-                if (!string.IsNullOrEmpty(Password) && await page.WaitForSelectorAsync("#login-password", new WaitForSelectorOptions() { Timeout = 5000 }) != null)
-                    await page.TypeAsync("#login-password", Password);
+                using CdpClient cdp = await CdpClient.ConnectAsync(port.Value).ConfigureAwait(false);
+                long sinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1000;
 
-                if (!string.IsNullOrEmpty(Username) && !string.IsNullOrEmpty(Password)) await page.ClickAsync("#login-button");
-            }
-            catch (Exception ex) { Program.Logger.Error($"An exception was caught while trying to automatically log in: {ex}"); }
-        }
+                if (WatchLogin)
+                    await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
 
-        private async void Page_FrameAttached(object sender, FrameEventArgs e)
-        {
-            if (!AccountManager.General.Exists("NopechaKey")) return;
+                if (stealth)
+                    try { await cdp.InjectStealthAsync().ConfigureAwait(false); } catch { }
 
-            string APIKey = AccountManager.General.Get<string>("NopechaKey");
-
-            var Start = DateTime.Now;
-
-            while (string.IsNullOrEmpty(e.Frame.Name) && (DateTime.Now - Start).TotalSeconds < 10)
-                await Task.Delay(200);
-
-            if ((DateTime.Now - Start).TotalSeconds > 3) return;
-
-            if (e.Frame.Name == "CaptchaFrame" || e.Frame.Name == "CaptchaFrame2" || e.Frame.Name == "game-core-frame")
-            {
-                using HttpClient client = new HttpClient();
-                try // :|
+                if (WatchLogin && Persistent)
                 {
-                    while (browser.IsConnected && !page.IsClosed && !e.Frame.Detached)
+                    await cdp.DeleteRoblosecurityAsync(".roblox.com").ConfigureAwait(false);
+                    await cdp.DeleteRoblosecurityAsync("www.roblox.com").ConfigureAwait(false);
+                }
+
+                if (config?.PreNavigateActions != null)
+                {
+                    foreach (var action in config.PreNavigateActions)
                     {
-                        await Task.Delay(500);
+                        if (!Uri.IsWellFormedUriString(action.Key, UriKind.Absolute))
+                            continue;
 
-                        if (e.Frame.QuerySelectorAsync("#app") == null && e.Frame.QuerySelectorAsync("#root") == null) continue;
-
-                        try // :|
-                        {
-                            var VerifyButton = await e.Frame.QuerySelectorAsync("#home_children_button");
-                            var RetryButton = await e.Frame.QuerySelectorAsync("#wrong_children_button");
-
-                            if (VerifyButton == null && await e.Frame.XPathAsync("//*[@id=\"root\"]/div/div[1]/button") is IElementHandle[] VB && VB.Length > 0) VerifyButton = VB[0];
-
-                            if (VerifyButton != null) await VerifyButton.ClickAsync();
-                            else if (RetryButton != null) await RetryButton.ClickAsync();
-
-                            var CaptchaImage = await e.Frame.QuerySelectorAsync("#game_challengeItem_image");
-                            var TaskElement = await e.Frame.XPathAsync("//*[@id=\"game_children_text\"]/h2");
-
-                            if (CaptchaImage == null && await e.Frame.XPathAsync("//*[@id=\"root\"]/div/div[1]/div/div[3]/div/button[1]") is IElementHandle[] CI && CI.Length > 0) CaptchaImage = CI[0];
-                            if (TaskElement.Length < 1) TaskElement = await e.Frame.XPathAsync("//*[@id=\"root\"]/div/div[1]/div/div[1]/h2");
-
-                            if (TaskElement.Length < 1) continue;
-
-                            string TaskString = await e.Frame.EvaluateFunctionAsync<string>("e => e.textContent", TaskElement[0]);
-
-                            if (!string.IsNullOrEmpty(TaskString) && CaptchaImage != null)
-                            {
-                                string Source = await e.Frame.EvaluateFunctionAsync<string>("e => e.src", CaptchaImage);
-
-                                if (string.IsNullOrEmpty(Source) && await e.Frame.EvaluateFunctionAsync<bool>("e => e instanceof HTMLButtonElement", CaptchaImage))
-                                    Source = await e.Frame.EvaluateFunctionAsync<string>("x => new Promise(a=>fetch(x.style.backgroundImage.match(/(?!^)\".*?\"/g)[0].replaceAll('\"', '')).then(e=>e.blob()).then(e=>{const t=new FileReader;t.onload=()=>a(t.result),t.readAsDataURL(e)}))", CaptchaImage);
-
-                                if (string.IsNullOrEmpty(Source)) continue;
-
-                                if (Images.ContainsKey(Source) && !Solved.Contains(Source))
-                                {
-                                    var Response = await client.GetAsync($"https://api.nopecha.com/?key={APIKey}&id={Images[Source]}");
-
-                                    JObject Data = JObject.Parse(await Response.Content.ReadAsStringAsync());
-
-                                    if (Data.ContainsKey("data") && !Data.ContainsKey("error"))
-                                    {
-                                        int CorrectIndex = Array.IndexOf(Data["data"].ToObject<bool[]>(), true);
-                                        var Correct = await e.Frame.XPathAsync($"//*[@id=\"image{CorrectIndex + 1}\"]/a");
-
-                                        if (Correct.Length < 1)
-                                            Correct = await e.Frame.XPathAsync($"//*[@id=\"root\"]/div/div[1]/div/div[3]/div/button[{CorrectIndex + 1}]");
-
-                                        if (Correct != null && Correct.Length > 0)
-                                        {
-                                            try { await e.Frame.EvaluateExpressionAsync($"var x=document.evaluate('//*[@id=\"image{CorrectIndex + 1}\"]/a', document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;x.style.backgroundColor='#00ff00';x.style.opacity='24%'"); } catch { }
-                                            try { await e.Frame.EvaluateExpressionAsync($"var x=document.evaluate('//*[@id=\"root\"]/div/div[1]/div/div[3]/div/button[{CorrectIndex + 1}]', document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;x.style.opacity='60%';setTimeout(()=>{{temp1.style.opacity = '100%';}},3000);"); } catch { }
-
-                                            if (AccountManager.General.Get<bool>("NopechaAutoSolve")) await Correct[0].ClickAsync();
-
-                                            Solved.Add(Source);
-                                        }
-
-                                        await Task.Delay(1800);
-                                    }
-                                }
-                                else
-                                {
-                                    var Response = await client.PostAsync("https://api.nopecha.com/", JsonContent.Create(new { key = APIKey, type = "funcaptcha", task = TaskString, image_data = new string[] { Source.Substring(23) } }));
-                                    Response.EnsureSuccessStatusCode();
-
-                                    JObject data = JObject.Parse(await Response.Content.ReadAsStringAsync());
-
-                                    if (!data.ContainsKey("error") && data.ContainsKey("data"))
-                                    {
-                                        Images.Add(Source, data?["data"]?.Value<string>() ?? "");
-
-                                        await Task.Delay(500);
-                                    }
-                                }
-                            }
-                        }
-                        catch { }
+                        await cdp.NavigateAsync(action.Key).ConfigureAwait(false);
+                        await cdp.EvalAsync(action.Value).ConfigureAwait(false);
                     }
                 }
-                catch { } // Ignore exceptions
-            }
-        }
 
-        private async void Page_RequestFinished(object sender, RequestEventArgs e)
-        {
-            Uri Url = new Uri(e.Request.Url);
-
-            if (e.Request.Response.Status == HttpStatusCode.OK && e.Request.Method == HttpMethod.Post && Url.Host == "auth.roblox.com")
-            {
-                if ((Url.AbsolutePath == "/v2/login" || Url.AbsolutePath == "/v2/signup") && e.Request.PostData != null && Utilities.TryParseJson((string)e.Request.PostData, out JObject LoginData))
+                if (config?.PreNavigateScripts != null)
                 {
-                    if (LoginData?["password"]?.Value<string>() is string password && !string.IsNullOrEmpty(password) && LoginData?["ctype"].Value<string>() is string loginType && loginType.ToLowerInvariant() == "username")
-                        Password = password;
-
-                    if ((await page.GetCookiesAsync("https://roblox.com/")).FirstOrDefault(Cookie => Cookie.Name == ".ROBLOSECURITY") is CookieParam Cookie)
-                        await AddAccount(Cookie);
+                    foreach (string preScript in config.PreNavigateScripts)
+                        await cdp.EvalAsync(preScript).ConfigureAwait(false);
                 }
-                else if (Regex.IsMatch(Url.AbsolutePath, "/users/[0-9]+/two-step-verification/login") && (await page.GetCookiesAsync("https://roblox.com/")).FirstOrDefault(Cookie => Cookie.Name == ".ROBLOSECURITY") is CookieParam Cookie)
-                    await AddAccount(Cookie);
+
+                if (PostPageCreation != null)
+                    try { await PostPageCreation(cdp).ConfigureAwait(false); } catch { }
+
+                try { await cdp.NavigateAsync(Url).ConfigureAwait(false); } catch { }
+
+                if (!string.IsNullOrEmpty(Script))
+                    try { await cdp.EvalAsync(Script).ConfigureAwait(false); } catch { }
+
+                if (PostNavigation != null)
+                    try { await PostNavigation(cdp).ConfigureAwait(false); } catch { }
+
+                if (config?.PostNavigateScripts != null)
+                {
+                    foreach (string postScript in config.PostNavigateScripts)
+                        try { await cdp.EvalAsync(postScript).ConfigureAwait(false); } catch { }
+                }
+
+                if (WatchLogin)
+                {
+                    string typedPassword = null;
+                    string capturedCookie = null;
+                    (long Id, string Name)? loginUser = null;
+
+                    for (int tick = 0; tick < LoginPollTicks; tick++)
+                    {
+                        if (browserProcess.HasExited)
+                            break;
+
+                        try
+                        {
+                            capturedCookie = await cdp.GetRoblosecurityAsync().ConfigureAwait(false);
+
+                            if (!string.IsNullOrEmpty(capturedCookie))
+                            {
+                                loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
+                                break;
+                            }
+                        }
+                        catch (Exception ex) when (CdpClient.MeansDisconnected(ex.Message))
+                        {
+                            break;
+                        }
+                        catch { }
+
+                        string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
+
+                        if (!string.IsNullOrEmpty(fieldPass))
+                            typedPassword = fieldPass;
+
+                        await Task.Delay(LoginPollMs).ConfigureAwait(false);
+                    }
+
+                    await cdp.CloseBrowserAsync().ConfigureAwait(false);
+                    await WaitForExitOrKillAsync(browserProcess, 5000).ConfigureAwait(false);
+
+                    if (!string.IsNullOrEmpty(capturedCookie))
+                    {
+                        string passwordToSave = string.Empty;
+
+                        if (AccountManager.General.Get<bool>("SavePasswords") && !string.IsNullOrEmpty(typedPassword))
+                        {
+                            Account probe = new Account(capturedCookie);
+
+                            if (probe.Valid && loginUser.HasValue && loginUser.Value.Id == probe.UserID)
+                                passwordToSave = typedPassword;
+                        }
+
+                        AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(capturedCookie, passwordToSave));
+                    }
+                }
+                else
+                {
+                    while (!browserProcess.HasExited)
+                        await Task.Delay(500).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                DisposeProxy();
+                KillProcess(browserProcess);
+
+                if (!Persistent)
+                    WipeDirectory(profile);
             }
         }
 
-        private async Task AddAccount(CookieParam SecurityToken)
+        public async Task Login(string Username = "", string Password = "", string[] Arguments = null)
         {
-            if (Proxy == null)
-                AccountManager.AddAccount(SecurityToken.Value, Password);
-            else
+            bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
+            bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
+            string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
+            string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
+            string profile = Path.Combine(ChromiumInstaller.ProfilesDir, $"_login_{Guid.NewGuid():N}");
+
+            if (!persistent)
+                WipeDirectory(profile);
+
+            BrowserConfig config = LoadBrowserConfig();
+            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, Arguments, config).ConfigureAwait(false);
+
+            if (!port.HasValue)
             {
-                await page.WaitForNavigationAsync();
-                AccountManager.AddAccount(SecurityToken.Value, Password, await page.EvaluateFunctionAsync<string>("() => { return fetch('/my/account/json').then(x=>x.text()); }"));
+                KillProcess(browserProcess);
+                if (!persistent) WipeDirectory(profile);
+                throw new Exception(CdpClient.BrowserDidNotOpenMessage);
             }
 
-            Password = null;
+            try
+            {
+                using CdpClient cdp = await CdpClient.ConnectAsync(port.Value).ConfigureAwait(false);
+                long sinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1000;
 
-            await browser.DisposeAsync();
+                await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
+
+                if (stealth)
+                    try { await cdp.InjectStealthAsync().ConfigureAwait(false); } catch { }
+
+                if (persistent)
+                {
+                    await cdp.DeleteRoblosecurityAsync(".roblox.com").ConfigureAwait(false);
+                    await cdp.DeleteRoblosecurityAsync("www.roblox.com").ConfigureAwait(false);
+                }
+
+                if (config?.PreNavigateActions != null)
+                {
+                    foreach (var action in config.PreNavigateActions)
+                    {
+                        if (!Uri.IsWellFormedUriString(action.Key, UriKind.Absolute))
+                            continue;
+
+                        await cdp.NavigateAsync(action.Key).ConfigureAwait(false);
+                        await cdp.EvalAsync(action.Value).ConfigureAwait(false);
+                    }
+                }
+
+                if (config?.PreNavigateScripts != null)
+                {
+                    foreach (string preScript in config.PreNavigateScripts)
+                        await cdp.EvalAsync(preScript).ConfigureAwait(false);
+                }
+
+                await cdp.NavigateAsync(RobloxLoginUrl).ConfigureAwait(false);
+
+                if (!string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password))
+                {
+                    if (await cdp.WaitForSelectorAsync("#login-username", 40).ConfigureAwait(false))
+                        await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
+                }
+
+                if (config?.PostNavigateScripts != null)
+                {
+                    foreach (string postScript in config.PostNavigateScripts)
+                        try { await cdp.EvalAsync(postScript).ConfigureAwait(false); } catch { }
+                }
+
+                string typedPassword = null;
+                string capturedCookie = null;
+                (long Id, string Name)? loginUser = null;
+
+                for (int tick = 0; tick < LoginPollTicks; tick++)
+                {
+                    if (browserProcess.HasExited)
+                        break;
+
+                    try
+                    {
+                        capturedCookie = await cdp.GetRoblosecurityAsync().ConfigureAwait(false);
+
+                        if (!string.IsNullOrEmpty(capturedCookie))
+                        {
+                            loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
+                            break;
+                        }
+                    }
+                    catch (Exception ex) when (CdpClient.MeansDisconnected(ex.Message))
+                    {
+                        break;
+                    }
+                    catch { }
+
+                    string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
+
+                    if (!string.IsNullOrEmpty(fieldPass))
+                        typedPassword = fieldPass;
+
+                    await Task.Delay(LoginPollMs).ConfigureAwait(false);
+                }
+
+                await cdp.CloseBrowserAsync().ConfigureAwait(false);
+                await WaitForExitOrKillAsync(browserProcess, 5000).ConfigureAwait(false);
+
+                if (!string.IsNullOrEmpty(capturedCookie))
+                {
+                    string passwordToSave = string.Empty;
+
+                    if (AccountManager.General.Get<bool>("SavePasswords"))
+                    {
+                        string candidate = !string.IsNullOrEmpty(typedPassword) ? typedPassword : Password;
+
+                        if (!string.IsNullOrEmpty(candidate))
+                        {
+                            Account probe = new Account(capturedCookie);
+
+                            if (probe.Valid && loginUser.HasValue && loginUser.Value.Id == probe.UserID)
+                                passwordToSave = candidate;
+                        }
+                    }
+
+                    AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(capturedCookie, passwordToSave));
+                }
+            }
+            finally
+            {
+                DisposeProxy();
+                KillProcess(browserProcess);
+
+                if (!persistent)
+                    WipeDirectory(profile);
+            }
         }
 
         public static void CreateGrid(Vector2 Size)
@@ -342,141 +402,376 @@ namespace RBX_Alt_Manager.Classes
                 for (int y = 0; y < SystemInformation.VirtualScreen.Height - (Size.Y / 2); y += (int)Size.Y)
                     ScreenGrid.Add(ScreenGrid.Count, new Vector2(x, y));
         }
-    }
 
-    internal class CefBrowser : Form
-    {
-        public static CefBrowser Instance
+        private async Task<string> ResolveBinaryWithProgressAsync(string manualPath)
         {
-            get
+            if (string.IsNullOrWhiteSpace(manualPath) && string.IsNullOrEmpty(ChromiumInstaller.GetCachedBinary()))
             {
-                BrowserForm ??= new CefBrowser();
+                AccountManager.Instance?.SetChromiumDownloadState(true, 0);
 
-                return BrowserForm;
+                Progress<float> progress = new Progress<float>(p =>
+                {
+                    AccountManager.Instance?.SetChromiumDownloadState(true, (int)Math.Max(0, Math.Min(100, p * 100f)));
+                });
+
+                try
+                {
+                    return await ChromiumInstaller.ResolveBrowserBinaryAsync(manualPath, progress).ConfigureAwait(false);
+                }
+                finally
+                {
+                    AccountManager.Instance?.SetChromiumDownloadState(false, 0);
+                }
             }
+
+            return await ChromiumInstaller.ResolveBrowserBinaryAsync(manualPath).ConfigureAwait(false);
         }
-        private static CefBrowser BrowserForm;
-        public ChromiumWebBrowser browser { get; private set; }
-        public bool BrowserMode = false;
-        private string Password;
 
-        private CefBrowser(string Url = "https://roblox.com/")
+        private async Task<(Process Process, int? Port)> SpawnBrowserAsync(
+            string binary,
+            string profileDir,
+            string startUrl,
+            bool debug,
+            bool stealth,
+            string[] customArguments,
+            BrowserConfig config = null)
         {
-            if (!Directory.Exists(Path.Combine(Environment.CurrentDirectory, "x86"))) throw new DirectoryNotFoundException("Unable to locate CefSharp dependency folder");
-            if (!File.Exists(Path.Combine(Environment.CurrentDirectory, "x86", "CefSharp.dll"))) throw new FileNotFoundException("Unable to locate CefSharp.dll");
+            Directory.CreateDirectory(profileDir);
+            PrepareProfile(profileDir);
 
-            Size = new System.Drawing.Size(880, 740);
+            string portFile = Path.Combine(profileDir, "DevToolsActivePort");
 
-            FormClosing += (s, e) =>
+            if (debug && File.Exists(portFile))
+                try { File.Delete(portFile); } catch { }
+
+            if (Index >= 0 && ScreenGrid != null && ScreenGrid.Count > 0)
+                Position = ScreenGrid[Index % Math.Max(1, ScreenGrid.Count)];
+            else
+                Position = new Vector2(Screen.PrimaryScreen.WorkingArea.Width / 2 - (Size.X / 2), Screen.PrimaryScreen.WorkingArea.Height / 2 - (Size.Y / 2));
+
+            List<string> args = new List<string>
             {
-                e.Cancel = true;
-                Hide();
-                Cef.GetGlobalCookieManager().DeleteCookies();
+                $"--user-data-dir=\"{profileDir}\"",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-infobars",
+                "--disable-sync",
+                "--hide-crash-restore-bubble",
+                "--disable-search-engine-choice-screen",
+                "--disable-features=Translate,PasswordLeakDetection"
             };
 
-            AccountManager.SetDarkBar(Handle);
+            string extensionPath = Path.Combine(Environment.CurrentDirectory, "extension");
 
-            browser = new ChromiumWebBrowser(Url);
-            browser.AddressChanged += OnNavigated;
-            browser.FrameLoadEnd += OnPageLoaded;
+            if (Directory.Exists(extensionPath))
+                args.AddRange(new[] { $"--disable-extensions-except=\"{extensionPath}\"", $"--load-extension=\"{extensionPath}\"" });
+            else
+                args.Add("--disable-extensions");
 
-            Controls.Add(browser);
-        }
+            if (stealth)
+                args.Add("--lang=en-US");
 
-        public void Login()
-        {
-            Cef.GetGlobalCookieManager().DeleteCookies();
-            
-            BrowserMode = false;
+            if (customArguments != null)
+                args.AddRange(customArguments);
 
-            browser.Load("https://roblox.com/login");
+            if (config?.CustomArguments != null)
+                args.AddRange(config.CustomArguments);
 
-            Show();
-        }
+            if (customArguments == null)
+                args.AddRange(new[] { $"--window-size={(int)Size.X},{(int)Size.Y}", $"--window-position={(int)Position.X},{(int)Position.Y}" });
 
-        public void EnterBrowserMode(Account account, string URL = null)
-        {
-            Cef.GetGlobalCookieManager().SetCookie("https://roblox.com", new CefSharp.Cookie()
+            string proxyArg = await ResolveProxyArgumentAsync().ConfigureAwait(false);
+
+            if (!string.IsNullOrEmpty(proxyArg))
+                args.Add(proxyArg);
+
+            if (debug)
             {
-                Name = ".ROBLOSECURITY",
-                Domain = ".roblox.com",
-                Expires = DateTime.Now.AddYears(1),
-                HttpOnly = true,
-                Secure = true,
-                Value = account.SecurityToken
-            });
+                args.Add("--remote-debugging-port=0");
+                args.Add("--remote-debugging-address=127.0.0.1");
+            }
 
-            BrowserMode = true;
+            args.Add($"\"{startUrl}\"");
 
-            browser.Load(URL ?? "https://roblox.com/home");
-
-            Show();
-        }
-
-        private async void OnNavigated(object sender, AddressChangedEventArgs args)
-        {
-            Program.Logger.Info($"Browser Navigated to {args.Address}"); // someone has an issue where they land on a home page and nothing happens
-
-            string url = args.Address;
-
-            if (url.Contains("/home") && !BrowserMode)
+            ProcessStartInfo startInfo = new ProcessStartInfo
             {
-                var cookieManager = Cef.GetGlobalCookieManager();
+                FileName = binary,
+                Arguments = string.Join(" ", args),
+                UseShellExecute = false
+            };
 
-                await cookieManager.VisitAllCookiesAsync().ContinueWith(t =>
+            Process process = Process.Start(startInfo);
+
+            if (process == null)
+                throw new Exception("Could not start browser.");
+
+            if (!debug)
+                return (process, null);
+
+            for (int i = 0; i < 600; i++)
+            {
+                if (File.Exists(portFile))
                 {
-                    if (t.Status == TaskStatus.RanToCompletion)
+                    try
                     {
-                        List<CefSharp.Cookie> cookies = t.Result;
+                        string content = File.ReadAllText(portFile);
+                        string firstLine = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
 
-                        CefSharp.Cookie RSec = cookies.Find(x => x.Name == ".ROBLOSECURITY");
-
-                        if (RSec != null)
-                        {
-                            AccountManager.AddAccount(RSec.Value, Password);
-
-                            Cef.GetGlobalCookieManager().DeleteCookies();
-
-                            this.InvokeIfRequired(() => Hide());
-                        }
-
-                        Password = string.Empty;
+                        if (int.TryParse(firstLine, out int port) && port > 0)
+                            return (process, port);
                     }
-                });
+                    catch { }
+                }
+
+                if (process.HasExited)
+                    break;
+
+                await Task.Delay(50).ConfigureAwait(false);
+            }
+
+            return (process, null);
+        }
+
+        private async Task<string> ResolveProxyArgumentAsync()
+        {
+            string proxiesPath = Path.Combine(Environment.CurrentDirectory, "proxies.txt");
+
+            if (!AccountManager.General.Get<bool>("UseProxies") || !File.Exists(proxiesPath))
+                return null;
+
+            Random rng = new Random();
+            int timeout = AccountManager.General.Exists("ProxyTimeout") ? AccountManager.General.Get<int>("ProxyTimeout") : 3000;
+            int limit = AccountManager.General.Exists("ProxyTestLimit") ? AccountManager.General.Get<int>("ProxyTestLimit") : 10;
+            List<string> proxies = File.ReadAllLines(proxiesPath).OrderBy(x => rng.Next()).ToList();
+
+            for (int i = 0; i < limit && i < proxies.Count; i++)
+            {
+                string proxyLine = proxies[i]?.Trim();
+
+                if (string.IsNullOrEmpty(proxyLine))
+                    continue;
+
+                string stripped = proxyLine.Contains("://") ? proxyLine.Substring(proxyLine.IndexOf("://", StringComparison.Ordinal) + 3) : proxyLine;
+                string hostPart = stripped.Contains("@") ? stripped.Substring(0, stripped.IndexOf('@')) : stripped;
+
+                if (!Uri.TryCreate($"http://{hostPart}", UriKind.Absolute, out Uri proxyUri))
+                    continue;
+
+                string username = string.Empty;
+                string password = string.Empty;
+                string protocolPart = proxyLine;
+
+                if (proxyLine.Contains("@") && proxyLine.Substring(proxyLine.IndexOf('@')).Contains(":"))
+                {
+                    string combo = proxyLine.Substring(proxyLine.IndexOf('@') + 1);
+                    protocolPart = proxyLine.Substring(0, proxyLine.IndexOf('@'));
+                    int colon = combo.IndexOf(':');
+                    username = combo.Substring(0, colon);
+                    password = combo.Substring(colon + 1);
+                }
+
+                ProxyType protocol = ProxyType.Http;
+
+                if (protocolPart.StartsWith("socks5://", StringComparison.OrdinalIgnoreCase))
+                    protocol = ProxyType.Socks5;
+                else if (protocolPart.StartsWith("socks4://", StringComparison.OrdinalIgnoreCase))
+                    protocol = ProxyType.Socks4;
+
+                ProxyClient clientProxy = new ProxyClient(proxyUri.Host, proxyUri.Port, username, password, protocol);
+
+                try
+                {
+                    using HttpClientHandler handler = new HttpClientHandler { Proxy = clientProxy };
+                    using HttpClient http = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(timeout) };
+                    HttpResponseMessage response = await http.GetAsync("https://auth.roblox.com/").ConfigureAwait(false);
+                    response.EnsureSuccessStatusCode();
+
+                    Proxy = clientProxy;
+                    string resolved = Proxy.GetProxy(null)?.Authority ?? protocolPart;
+
+                    if (resolved.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || resolved.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        resolved = resolved.Substring(resolved.IndexOf("://", StringComparison.Ordinal) + 3);
+
+                    return $"--proxy-server={resolved}";
+                }
+                catch
+                {
+                    clientProxy.Dispose();
+                }
+            }
+
+            return null;
+        }
+
+        private void DisposeProxy()
+        {
+            if (Proxy != null)
+            {
+                try { Proxy.Dispose(); } catch { }
+                Proxy = null;
             }
         }
 
-        private void OnPageLoaded(object sender, FrameLoadEndEventArgs args)
+        private static BrowserConfig LoadBrowserConfig()
         {
-            Task.Factory.StartNew(async () =>
+            string configPath = Path.Combine(Environment.CurrentDirectory, "BrowserConfig.json");
+
+            if (File.Exists(configPath) && File.ReadAllText(configPath).TryParseJson(out BrowserConfig config))
+                return config;
+
+            return null;
+        }
+
+        private static void PrepareProfile(string profileDir)
+        {
+            string defaultDir = Path.Combine(profileDir, "Default");
+            string sessionsDir = Path.Combine(defaultDir, "Sessions");
+
+            if (Directory.Exists(sessionsDir))
+                try { Directory.Delete(sessionsDir, true); } catch { }
+
+            foreach (string name in LastRunFiles)
             {
-                await Task.Delay(200);
+                string file = Path.Combine(defaultDir, name);
 
-                while (Visible && args.Url == browser.Address)
+                if (File.Exists(file))
+                    try { File.Delete(file); } catch { }
+            }
+
+            string prefsFile = Path.Combine(defaultDir, "Preferences");
+            JObject prefs;
+
+            if (File.Exists(prefsFile))
+            {
+                try
                 {
-                    JavascriptResponse response = await browser.EvaluateScriptAsync("document.getElementById('login-password').value");
-
-                    if (!response.Success)
-                        response = await browser.EvaluateScriptAsync("document.getElementById('signup-password').value");
-
-                    if (response.Success)
-                        Password = (string)response.Result;
-
-                    await Task.Delay(50);
+                    prefs = JObject.Parse(File.ReadAllText(prefsFile));
                 }
-            });
+                catch
+                {
+                    return;
+                }
+            }
+            else
+            {
+                prefs = new JObject();
+            }
 
-            browser.ExecuteScriptAsyncWhenPageLoaded(@"document.body.classList.remove(""light-theme"");document.body.classList.add(""dark-theme"");");
+            SetPref(prefs, false, "credentials_enable_service");
+            SetPref(prefs, false, "profile", "password_manager_enabled");
+            SetPref(prefs, false, "profile", "password_manager_leak_detection");
+            SetPref(prefs, false, "autofill", "profile_enabled");
+            SetPref(prefs, false, "autofill", "credit_card_enabled");
+            SetPref(prefs, 2, "profile", "default_content_setting_values", "notifications");
+            SetPref(prefs, false, "translate", "enabled");
+            SetPref(prefs, "Normal", "profile", "exit_type");
+            SetPref(prefs, true, "profile", "exited_cleanly");
+
+            Directory.CreateDirectory(defaultDir);
+            File.WriteAllText(prefsFile, prefs.ToString(Formatting.None));
+        }
+
+        private static void SetPref(JObject root, JToken value, params string[] keys)
+        {
+            JObject current = root;
+
+            for (int i = 0; i < keys.Length - 1; i++)
+            {
+                string key = keys[i];
+
+                if (!(current[key] is JObject child))
+                {
+                    child = new JObject();
+                    current[key] = child;
+                }
+
+                current = child;
+            }
+
+            current[keys[keys.Length - 1]] = value;
+        }
+
+        private static async Task PlantSessionAsync(CdpClient cdp, string token)
+        {
+            double expires = DateTimeOffset.UtcNow.AddYears(1).ToUnixTimeSeconds();
+            await cdp.SetRoblosecurityAsync(token, ".roblox.com", expires).ConfigureAwait(false);
+            await cdp.SetRoblosecurityAsync(token, "www.roblox.com", expires).ConfigureAwait(false);
+        }
+
+        private static async Task WaitForExitOrKillAsync(Process process, int timeoutMs)
+        {
+            if (process == null)
+                return;
+
+            int elapsed = 0;
+
+            while (!process.HasExited && elapsed < timeoutMs)
+            {
+                await Task.Delay(200).ConfigureAwait(false);
+                elapsed += 200;
+            }
+
+            KillProcess(process);
+        }
+
+        private static void KillProcess(Process process)
+        {
+            if (process == null)
+                return;
+
+            try
+            {
+                if (!process.HasExited)
+                    process.Kill();
+            }
+            catch { }
+        }
+
+        private static async Task WatchAndWipeProfileAsync(Process process, string profileDir)
+        {
+            try
+            {
+                while (process != null && !process.HasExited)
+                    await Task.Delay(2000).ConfigureAwait(false);
+
+                await Task.Delay(1000).ConfigureAwait(false);
+                WipeDirectory(profileDir);
+            }
+            catch { }
+        }
+
+        private static void WipeDirectory(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+                return;
+
+            try { Directory.Delete(dir, true); } catch { }
+        }
+
+        private static string NormalizeSecurityToken(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return string.Empty;
+
+            string trimmed = raw.Trim();
+
+            if (trimmed.StartsWith(".ROBLOSECURITY=", StringComparison.Ordinal))
+                trimmed = trimmed.Substring(".ROBLOSECURITY=".Length);
+
+            int semicolon = trimmed.IndexOf(';');
+
+            if (semicolon >= 0)
+                trimmed = trimmed.Substring(0, semicolon);
+
+            return trimmed.Trim().Trim('"').Trim();
         }
     }
 
     internal class BrowserConfig
     {
-        public Dictionary<string, string> PreNavigateActions;
-
-        public List<string> PreNavigateScripts;
-        public List<string> PostNavigateScripts;
-
-        public List<string> CustomArguments;
+        public Dictionary<string, string> PreNavigateActions { get; set; }
+        public List<string> PreNavigateScripts { get; set; }
+        public List<string> PostNavigateScripts { get; set; }
+        public List<string> CustomArguments { get; set; }
     }
 }

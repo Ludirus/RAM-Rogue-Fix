@@ -35,6 +35,7 @@ namespace RBX_Alt_Manager
             this.LabelJobID = new System.Windows.Forms.Label();
             this.AddAccountsStrip = new System.Windows.Forms.ContextMenuStrip(this.components);
             this.manualToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.quickLoginAddToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.bulkUserPassToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.byCookieToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.customURLJSToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -145,11 +146,12 @@ namespace RBX_Alt_Manager
             // 
             this.AddAccountsStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.manualToolStripMenuItem,
+            this.quickLoginAddToolStripMenuItem,
             this.bulkUserPassToolStripMenuItem,
             this.byCookieToolStripMenuItem,
             this.customURLJSToolStripMenuItem});
             this.AddAccountsStrip.Name = "AddAccountsStrip";
-            this.AddAccountsStrip.Size = new System.Drawing.Size(173, 92);
+            this.AddAccountsStrip.Size = new System.Drawing.Size(173, 114);
             // 
             // manualToolStripMenuItem
             // 
@@ -157,6 +159,13 @@ namespace RBX_Alt_Manager
             this.manualToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
             this.manualToolStripMenuItem.Text = "Manual Login";
             this.manualToolStripMenuItem.Click += new System.EventHandler(this.manualToolStripMenuItem_Click);
+            // 
+            // quickLoginAddToolStripMenuItem
+            // 
+            this.quickLoginAddToolStripMenuItem.Name = "quickLoginAddToolStripMenuItem";
+            this.quickLoginAddToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
+            this.quickLoginAddToolStripMenuItem.Text = "Quick Login";
+            this.quickLoginAddToolStripMenuItem.Click += new System.EventHandler(this.quickLoginAddToolStripMenuItem_Click);
             // 
             // bulkUserPassToolStripMenuItem
             // 
@@ -1176,6 +1185,7 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.ToolStripMenuItem ShowDetailsToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip AddAccountsStrip;
         private System.Windows.Forms.ToolStripMenuItem manualToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem quickLoginAddToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem bulkUserPassToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem byCookieToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip OpenBrowserStrip;

@@ -104,6 +104,21 @@ namespace RBX_Alt_Manager
                 LastUse = DateTime.Now;
 
                 AccountManager.LastValidAccount = this;
+                return;
+            }
+
+            RestResponse usersResponse = AccountManager.UsersClient.Execute(MakeRequest("v1/users/authenticated", Method.Get));
+
+            if (usersResponse.IsSuccessful && !string.IsNullOrEmpty(usersResponse.Content) && Utilities.TryParseJson(usersResponse.Content, out AuthenticatedUserJson AuthData) && AuthData != null && AuthData.id > 0)
+            {
+                Username = AuthData.name;
+                UserID = AuthData.id;
+
+                Valid = true;
+
+                LastUse = DateTime.Now;
+
+                AccountManager.LastValidAccount = this;
             }
         }
 
@@ -839,5 +854,12 @@ namespace RBX_Alt_Manager
         public bool IsEmailVerified { get; set; }
         public int AgeBracket { get; set; }
         public bool UserAbove13 { get; set; }
+    }
+
+    public class AuthenticatedUserJson
+    {
+        public long id { get; set; }
+        public string name { get; set; }
+        public string displayName { get; set; }
     }
 }
