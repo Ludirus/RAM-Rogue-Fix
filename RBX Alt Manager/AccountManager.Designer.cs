@@ -698,13 +698,13 @@ namespace RBX_Alt_Manager
             this.Username.IsEditable = false;
             this.Username.Sortable = false;
             this.Username.Text = "Username";
-            this.Username.Width = 130;
+            this.Username.Width = 140;
             // 
             // AccountAlias
             // 
             this.AccountAlias.AspectName = "Alias";
             this.AccountAlias.Text = "Alias";
-            this.AccountAlias.Width = 120;
+            this.AccountAlias.Width = 125;
             // 
             // Description
             // 

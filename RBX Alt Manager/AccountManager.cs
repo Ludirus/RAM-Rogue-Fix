@@ -1476,7 +1476,7 @@ namespace RBX_Alt_Manager
 
             AccountsView.BeginUpdate();
 
-            Username.Width = HideUsernamesCheckbox.Checked ? 0 : (int)(120 * Program.Scale);
+            Username.Width = HideUsernamesCheckbox.Checked ? 0 : (int)(140 * Program.Scale);
 
             AccountsView.EndUpdate();
         }
