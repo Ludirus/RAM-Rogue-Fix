@@ -101,6 +101,14 @@ namespace RBX_Alt_Manager
                 DwmSetWindowAttribute(Handle, 20, new[] { 1 }, 4);
         }
 
+        private OLVColumn UserBubble;
+
+        public void SetUserBubbleVisible(bool visible)
+        {
+            UserBubble.IsVisible = visible;
+            AccountsView.RebuildColumns();
+        }
+
         public AccountManager()
         {
             Instance = this;
@@ -142,6 +150,7 @@ namespace RBX_Alt_Manager
             if (!General.Exists("ScaleFonts")) General.Set("ScaleFonts", "true");
             if (!General.Exists("AutoCookieRefresh")) General.Set("AutoCookieRefresh", "true");
             if (!General.Exists("AutoCloseLastProcess")) General.Set("AutoCloseLastProcess", "true");
+            if (!General.Exists("ShowUserBubble")) General.Set("ShowUserBubble", "true");
             if (!General.Exists("ShowPresence")) General.Set("ShowPresence", "true");
             if (!General.Exists("PresenceUpdateRate")) General.Set("PresenceUpdateRate", "5");
             if (!General.Exists("UnlockFPS")) General.Set("UnlockFPS", "false");
@@ -169,6 +178,9 @@ namespace RBX_Alt_Manager
             if (!AccountControl.Exists("NexusPort")) AccountControl.Set("NexusPort", "5242");
 
             InitializeComponent();
+            UserBubble = new OLVColumn { Text = "", Width = (int)(28 * Program.Scale), IsEditable = false, Sortable = false, Renderer = new UserBubbleRenderer() };
+            AccountsView.AllColumns.Insert(0, UserBubble);
+            SetUserBubbleVisible(General.Get<bool>("ShowUserBubble"));
             this.Rescale();
 
             AccountsList = new List<Account>();

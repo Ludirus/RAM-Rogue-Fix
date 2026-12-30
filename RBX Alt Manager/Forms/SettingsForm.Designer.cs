@@ -1,4 +1,4 @@
-﻿
+
 using RBX_Alt_Manager.Classes;
 
 namespace RBX_Alt_Manager.Forms
@@ -33,6 +33,7 @@ namespace RBX_Alt_Manager.Forms
         {
             this.components = new System.ComponentModel.Container();
             this.SettingsLayoutPanel = new System.Windows.Forms.FlowLayoutPanel();
+            this.ShowUserBubbleCB = new System.Windows.Forms.CheckBox();
             this.AutoUpdateCB = new System.Windows.Forms.CheckBox();
             this.AsyncJoinCB = new System.Windows.Forms.CheckBox();
             this.DelayLabel = new System.Windows.Forms.Label();
@@ -95,6 +96,7 @@ namespace RBX_Alt_Manager.Forms
             // 
             // SettingsLayoutPanel
             // 
+            this.SettingsLayoutPanel.Controls.Add(this.ShowUserBubbleCB);
             this.SettingsLayoutPanel.Controls.Add(this.AutoUpdateCB);
             this.SettingsLayoutPanel.Controls.Add(this.AsyncJoinCB);
             this.SettingsLayoutPanel.Controls.Add(this.DelayLabel);
@@ -112,6 +114,7 @@ namespace RBX_Alt_Manager.Forms
             this.SettingsLayoutPanel.Controls.Add(this.MaxRecentGamesNumber);
             this.SettingsLayoutPanel.Controls.Add(this.RSLabel);
             this.SettingsLayoutPanel.Controls.Add(this.EncryptionSelectionButton);
+            this.SettingsLayoutPanel.AutoScroll = true;
             this.SettingsLayoutPanel.Dock = System.Windows.Forms.DockStyle.Fill;
             this.SettingsLayoutPanel.Location = new System.Drawing.Point(3, 3);
             this.SettingsLayoutPanel.Name = "SettingsLayoutPanel";
@@ -121,6 +124,12 @@ namespace RBX_Alt_Manager.Forms
             // 
             // AutoUpdateCB
             // 
+            this.ShowUserBubbleCB.AutoSize = true;
+            this.SettingsLayoutPanel.SetFlowBreak(this.ShowUserBubbleCB, true);
+            this.ShowUserBubbleCB.Name = "ShowUserBubbleCB";
+            this.ShowUserBubbleCB.Text = "Show User Bubble";
+            this.ShowUserBubbleCB.UseVisualStyleBackColor = true;
+            this.ShowUserBubbleCB.CheckedChanged += new System.EventHandler(this.ShowUserBubbleCB_CheckedChanged);
             this.AutoUpdateCB.AutoSize = true;
             this.SettingsLayoutPanel.SetFlowBreak(this.AutoUpdateCB, true);
             this.AutoUpdateCB.Location = new System.Drawing.Point(15, 15);
@@ -753,6 +762,7 @@ namespace RBX_Alt_Manager.Forms
 #endregion
 
         private System.Windows.Forms.FlowLayoutPanel SettingsLayoutPanel;
+        private System.Windows.Forms.CheckBox ShowUserBubbleCB;
         private System.Windows.Forms.CheckBox AutoUpdateCB;
         private System.Windows.Forms.CheckBox AsyncJoinCB;
         private System.Windows.Forms.CheckBox SavePasswordCB;

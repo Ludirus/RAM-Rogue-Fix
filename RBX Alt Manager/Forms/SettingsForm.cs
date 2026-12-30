@@ -1,4 +1,4 @@
-﻿using Microsoft.Win32;
+using Microsoft.Win32;
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -23,6 +23,7 @@ namespace RBX_Alt_Manager.Forms
 
         private void SettingsForm_Load(object sender, EventArgs e)
         {
+            ShowUserBubbleCB.Checked = AccountManager.General.Get<bool>("ShowUserBubble");
             AutoUpdateCB.Checked = AccountManager.General.Get<bool>("CheckForUpdates");
             AsyncJoinCB.Checked = AccountManager.General.Get<bool>("AsyncJoin");
             LaunchDelayNumber.Value = AccountManager.General.Get<decimal>("AccountJoinDelay");
@@ -79,6 +80,15 @@ namespace RBX_Alt_Manager.Forms
         }
 
         #region General
+
+        private void ShowUserBubbleCB_CheckedChanged(object sender, EventArgs e)
+        {
+            if (!SettingsLoaded) return;
+
+            AccountManager.General.Set("ShowUserBubble", ShowUserBubbleCB.Checked ? "true" : "false");
+            AccountManager.IniSettings.Save("RAMSettings.ini");
+            AccountManager.Instance.SetUserBubbleVisible(ShowUserBubbleCB.Checked);
+        }
 
         private void AutoUpdateCB_CheckedChanged(object sender, EventArgs e)
         {
