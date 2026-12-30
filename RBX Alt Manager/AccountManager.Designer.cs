@@ -1101,7 +1101,7 @@ namespace RBX_Alt_Manager
             this.MaximizeBox = false;
             this.MinimumSize = new System.Drawing.Size(800, 340);
             this.Name = "AccountManager";
-            this.Text = "Roblox Account Manager";
+            this.Text = "Rogue Account Manager";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.AccountManager_FormClosing);
             this.Load += new System.EventHandler(this.AccountManager_Load);
             this.Shown += new System.EventHandler(this.AccountManager_Shown);

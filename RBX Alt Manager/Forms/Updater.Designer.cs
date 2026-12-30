@@ -63,7 +63,7 @@
             this.MinimumSize = new System.Drawing.Size(400, 125);
             this.Name = "AutoUpdater";
             this.Padding = new System.Windows.Forms.Padding(10);
-            this.Text = "Roblox Account Manager Auto Update";
+            this.Text = "Rogue Account Manager Auto Update";
             this.Load += new System.EventHandler(this.AutoUpdater_Load);
             this.ResumeLayout(false);
             this.PerformLayout();

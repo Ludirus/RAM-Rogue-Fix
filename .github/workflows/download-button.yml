@@ -22,8 +22,8 @@ jobs:
 
       - name: Readme Download Button Action
         env:
-          GITHUB_USER: "ic3w0lf22"
-          REPO: "Roblox-Account-Manager"
+          GITHUB_USER: "Ludirus"
+          REPO: "RAM-Rogue-Fix"
           FORMAT: "zip"
           VERSION: "${{ steps.get-latest-release.outputs.tag_name }}"
           COLOR: "blue"

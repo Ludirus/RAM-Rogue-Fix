@@ -1,5 +1,4 @@
-﻿using IWshRuntimeLibrary;
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -8,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using File = System.IO.File;
 
 namespace Auto_Update
 {
@@ -75,9 +73,12 @@ namespace Auto_Update
             await Task.Run(Extract);
 #else
             using var client = new HttpClient() { Timeout = TimeSpan.FromMinutes(20) };
-            client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36");
-            string Releases = await client.GetStringAsync("https://api.github.com/repos/ic3w0lf22/Roblox-Account-Manager/releases/tags/0.0");
-            Match match = Regex.Match(Releases, @"""browser_download_url"":\s*""?([^""]+)");
+            client.DefaultRequestHeaders.Add("User-Agent", "Rogue-Account-Manager");
+            string Releases = await client.GetStringAsync("https://api.github.com/repos/Ludirus/RAM-Rogue-Fix/releases/latest");
+            Match match = Regex.Match(Releases, @"""browser_download_url"":\s*""([^""]+\.zip)""");
+
+            if (!match.Success)
+                match = Regex.Match(Releases, @"""browser_download_url"":\s*""?([^""]+)");
 
             if (match.Success && match.Groups.Count >= 2)
             {
@@ -107,6 +108,10 @@ namespace Auto_Update
 
             try
             {
+                foreach (Process p in Process.GetProcessesByName("Rogue Account Manager"))
+                    if (p.Id != Process.GetCurrentProcess().Id)
+                        p.Kill();
+
                 foreach (Process p in Process.GetProcessesByName("Roblox Account Manager"))
                     if (p.Id != Process.GetCurrentProcess().Id)
                         p.Kill();
@@ -192,30 +197,23 @@ namespace Auto_Update
             File.Delete(FileName);
 #endif
 
-            string ProgramFN = Path.Combine(Environment.CurrentDirectory, "Roblox Account Manager.exe");
+            string ProgramFN = Path.Combine(Environment.CurrentDirectory, "Rogue Account Manager.exe");
+
+            if (!File.Exists(ProgramFN))
+                ProgramFN = Path.Combine(Environment.CurrentDirectory, "Roblox Account Manager.exe");
 
             if (RBX_Alt_Manager.Program.Elevated)
             {
-                if (Utilities.YesNoPrompt("Roblox Account Manager", "Create Start-Menu shortcut?", "", false))
-                {
-                    string StartMenuPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs", "Roblox Account Manager");
-
-                    if (!Directory.Exists(StartMenuPath))
-                        Directory.CreateDirectory(StartMenuPath);
-
-                    IWshShortcut shortcut = (IWshShortcut)new WshShell().CreateShortcut(Path.Combine(StartMenuPath, "Roblox Account Manager.lnk"));
-
-                    shortcut.Description = "Roblox Account Manager";
-                    shortcut.TargetPath = ProgramFN;
-                    shortcut.WorkingDirectory = Directory.GetParent(ProgramFN).FullName;
-                    shortcut.Save();
-                }
+                Utilities.EnsureStartMenuShortcut(ProgramFN, true, true);
 
                 if (File.Exists(ProgramFN))
                     RunAsDesktopUser(ProgramFN);
             }
             else
+            {
+                Utilities.EnsureStartMenuShortcut(ProgramFN, false, true);
                 Process.Start(ProgramFN);
+            }
 
             Environment.Exit(0);
         }

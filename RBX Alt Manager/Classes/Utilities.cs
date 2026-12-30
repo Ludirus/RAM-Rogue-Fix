@@ -1,5 +1,7 @@
 ﻿using BrightIdeasSoftware;
+using IWshRuntimeLibrary;
 using Microsoft.WindowsAPICodePack.Dialogs;
+using File = System.IO.File;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RBX_Alt_Manager;
@@ -302,6 +304,82 @@ public static Color Lerp(this Color s, Color t, float k)
     private static readonly DateTime Epoch = new DateTime(1970, 1, 1);
 
     public static bool IsConnectedToInternet() => InternetGetConnectedState(out int _, 0);
+
+    public static bool TryParseVersion(string raw, out Version version)
+    {
+        version = null;
+
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        string cleaned = raw.Trim().TrimStart('v', 'V');
+        int dash = cleaned.IndexOf('-');
+
+        if (dash >= 0)
+            cleaned = cleaned.Substring(0, dash);
+
+        if (!Version.TryParse(cleaned, out Version parsed))
+            return false;
+
+        version = new Version(
+            Math.Max(0, parsed.Major),
+            Math.Max(0, parsed.Minor),
+            Math.Max(0, parsed.Build),
+            Math.Max(0, parsed.Revision));
+
+        return true;
+    }
+
+    public static void EnsureStartMenuShortcut(string targetExe = null, bool commonStartMenu = false, bool prompt = true)
+    {
+        try
+        {
+            string exePath = string.IsNullOrEmpty(targetExe) ? Application.ExecutablePath : targetExe;
+
+            if (!System.IO.File.Exists(exePath))
+                return;
+
+            string tempPath = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            if (exePath.StartsWith(tempPath, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            string startMenuRoot = Environment.GetFolderPath(commonStartMenu ? Environment.SpecialFolder.CommonStartMenu : Environment.SpecialFolder.StartMenu);
+            string startMenuDir = Path.Combine(startMenuRoot, "Programs", "Rogue Account Manager");
+            string shortcutPath = Path.Combine(startMenuDir, "Rogue Account Manager.lnk");
+
+            WshShell shell = new WshShell();
+
+            if (System.IO.File.Exists(shortcutPath))
+            {
+                IWshShortcut existing = (IWshShortcut)shell.CreateShortcut(shortcutPath);
+
+                if (!string.Equals(existing.TargetPath, exePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    existing.TargetPath = exePath;
+                    existing.WorkingDirectory = Path.GetDirectoryName(exePath);
+                    existing.Description = "Rogue Account Manager";
+                    existing.IconLocation = $"{exePath},0";
+                    existing.Save();
+                }
+
+                return;
+            }
+
+            if (prompt && !YesNoPrompt("Rogue Account Manager", "Create Start-Menu shortcut?", "Allows launching Rogue Account Manager from the Windows Search bar."))
+                return;
+
+            Directory.CreateDirectory(startMenuDir);
+
+            IWshShortcut shortcut = (IWshShortcut)shell.CreateShortcut(shortcutPath);
+            shortcut.Description = "Rogue Account Manager";
+            shortcut.TargetPath = exePath;
+            shortcut.WorkingDirectory = Path.GetDirectoryName(exePath);
+            shortcut.IconLocation = $"{exePath},0";
+            shortcut.Save();
+        }
+        catch { }
+    }
 
 }
 

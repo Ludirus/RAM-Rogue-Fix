@@ -134,10 +134,10 @@ namespace RBX_Alt_Manager
                 General.Set("WindowScale", Screen.PrimaryScreen.Bounds.Height <= Screen.PrimaryScreen.Bounds.Width /*scuffed*/ ? Math.Max(Math.Min(Screen.PrimaryScreen.Bounds.Height / 1080f, 2f), 1f).ToString(".0#", CultureInfo.InvariantCulture) : "1.0");
 
                 if (Program.Scale > 1)
-                    if (!Utilities.YesNoPrompt("Roblox Account Manager", "RAM has detected you have a monitor larger than average", $"Would you like to keep the WindowScale setting of {Program.Scale:F2}?", false))
+                    if (!Utilities.YesNoPrompt("Rogue Account Manager", "RAM has detected you have a monitor larger than average", $"Would you like to keep the WindowScale setting of {Program.Scale:F2}?", false))
                         General.Set("WindowScale", "1.0");
                     else
-                        MessageBox.Show("In case the font scaling is incorrect, open RAMSettings.ini and change \"ScaleFonts=true\" to \"ScaleFonts=false\" without the quotes.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show("In case the font scaling is incorrect, open RAMSettings.ini and change \"ScaleFonts=true\" to \"ScaleFonts=false\" without the quotes.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             if (!General.Exists("ScaleFonts")) General.Set("ScaleFonts", "true");
             if (!General.Exists("AutoCookieRefresh")) General.Set("AutoCookieRefresh", "true");
@@ -176,7 +176,7 @@ namespace RBX_Alt_Manager
 
             AccountsView.SetObjects(AccountsList);
 
-            if (ThemeEditor.UseDarkTopBar) Icon = Properties.Resources.team_KX4_icon_white; // this has to go after or icon wont actually change
+            Icon = ThemeEditor.UseDarkTopBar ? Properties.Resources.team_KX4_icon_white : Properties.Resources.team_KX4_icon;
 
             AccountsView.UnfocusedHighlightBackgroundColor = Color.FromArgb(0, 150, 215);
             AccountsView.UnfocusedHighlightForegroundColor = Color.FromArgb(240, 240, 240);
@@ -314,7 +314,7 @@ namespace RBX_Alt_Manager
             {
                 var Header = new ReadOnlySpan<byte>(BackupData, 0, Cryptography.RAMHeader.Length);
 
-                if (Header.SequenceEqual(Cryptography.RAMHeader) && MessageBox.Show("The existing backup file is password-locked, would you like to attempt to load it?", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                if (Header.SequenceEqual(Cryptography.RAMHeader) && MessageBox.Show("The existing backup file is password-locked, would you like to attempt to load it?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                 {
                     if (File.Exists(SaveFilePath))
                     {
@@ -330,7 +330,7 @@ namespace RBX_Alt_Manager
                     return;
                 }
 
-                if (MessageBox.Show("No accounts were loaded but there is a backup file, would you like to load the backup file?", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation) == DialogResult.Yes)
+                if (MessageBox.Show("No accounts were loaded but there is a backup file, would you like to load the backup file?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation) == DialogResult.Yes)
                 {
                     try
                     {
@@ -341,7 +341,7 @@ namespace RBX_Alt_Manager
                     catch
                     {
                         try { AccountsList = JsonConvert.DeserializeObject<List<Account>>(Encoding.UTF8.GetString(BackupData)); }
-                        catch { MessageBox.Show("Failed to load backup file!", "Roblox Account Manager", MessageBoxButtons.OKCancel, MessageBoxIcon.Error); }
+                        catch { MessageBox.Show("Failed to load backup file!", "Rogue Account Manager", MessageBoxButtons.OKCancel, MessageBoxIcon.Error); }
                     }
                 }
             }
@@ -463,7 +463,7 @@ namespace RBX_Alt_Manager
             }
             catch (Exception exception)
             {
-                MessageBox.Show($"Incorrect Password!\n\n{exception.Message}", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show($"Incorrect Password!\n\n{exception.Message}", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally { PasswordTextBox.Text = string.Empty; PasswordTextBox.Focus(); }
         }
@@ -489,7 +489,7 @@ namespace RBX_Alt_Manager
         {
             if (PasswordSelectionTB.Text.Length < 4)
             {
-                MessageBox.Show("Invalid password, your password must contain 4 or more characters", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Invalid password, your password must contain 4 or more characters", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -501,7 +501,7 @@ namespace RBX_Alt_Manager
             {
                 LastHash = new ReadOnlyMemory<byte>(PasswordHash.ToArray());
                 PasswordSelectionTB.Text = string.Empty;
-                MessageBox.Show("Please confirm your password.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+                MessageBox.Show("Please confirm your password.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
             }
             else
             {
@@ -515,7 +515,7 @@ namespace RBX_Alt_Manager
                     LastHash = null;
                 }
                 else
-                    MessageBox.Show("You have entered the wrong password, please try again.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show("You have entered the wrong password, please try again.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -707,40 +707,19 @@ namespace RBX_Alt_Manager
                         WebClient WC = new WebClient();
                         Assembly assembly = Assembly.GetExecutingAssembly();
                         FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(assembly.Location);
-                        WC.Headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/95.0.4638.54 Safari/537.36";
-                        string Releases = WC.DownloadString("https://api.github.com/repos/ic3w0lf22/Roblox-Account-Manager/releases/latest");
+                        WC.Headers["User-Agent"] = "Rogue-Account-Manager";
+                        string Releases = WC.DownloadString("https://api.github.com/repos/Ludirus/RAM-Rogue-Fix/releases/latest");
                         Match match = Regex.Match(Releases, @"""tag_name"":\s*""?([^""]+)");
 
-                        if (match.Success)
+                        if (match.Success && Utilities.TryParseVersion(match.Groups[1].Value, out Version latestVersion) && Utilities.TryParseVersion(fvi.FileVersion, out Version currentVersion) && latestVersion > currentVersion)
                         {
-                            string Current = fvi.FileVersion.TrimEnd('.', '0').Replace(".", string.Empty);
-                            string New = match.Groups[1].Value.TrimEnd('.', '0').Replace(".", string.Empty);
+                            bool ShouldUpdate = Utilities.YesNoPrompt("Rogue Account Manager", "An update is available", "Would you like to update now?");
 
-                            if (Current.Length > New.Length)
-                                New = New.PadRight(Current.Length, '0');
-                            else if (New.Length > Current.Length)
-                                Current = Current.PadRight(New.Length, '0');
-
-                            if (double.TryParse(New, out double NV) && double.TryParse(Current, out double CV) && NV > CV)
+                            if (ShouldUpdate)
                             {
-                                bool ShouldUpdate = Utilities.YesNoPrompt("Roblox Account Manager", "An update is available", "Would you like to update now?");
-
-                                if (ShouldUpdate)
-                                {
-                                    File.WriteAllBytes(AFN, File.ReadAllBytes(Application.ExecutablePath));
-                                    Process.Start(AFN, "-update");
-                                    Environment.Exit(1);
-                                    //if (File.Exists(AFN))
-                                    //{
-                                    //    Process.Start(AFN, "skip");
-                                    //    Environment.Exit(1);
-                                    //}
-                                    //else
-                                    //{
-                                    //    MessageBox.Show("You do not have the auto updater downloaded, go to the github page and download the latest release.");
-                                    //    Process.Start("https://github.com/ic3w0lf22/Roblox-Account-Manager/releases");
-                                    //}
-                                }
+                                File.WriteAllBytes(AFN, File.ReadAllBytes(Application.ExecutablePath));
+                                Process.Start(AFN, "-update");
+                                Environment.Exit(1);
                             }
                         }
                     }
@@ -776,7 +755,7 @@ namespace RBX_Alt_Manager
                     AltManagerWS.Run();
                 }
             }
-            catch (Exception x) { MessageBox.Show($"Failed to start webserver!\n\n{x}", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception x) { MessageBox.Show($"Failed to start webserver!\n\n{x}", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error); }
 
             Task.Run(() =>
             {
@@ -918,7 +897,7 @@ namespace RBX_Alt_Manager
             if (!request.IsLocal && !WebServer.Get<bool>("AllowExternalConnections")) return Reply("External connections are not allowed", false, 401, string.Empty);
             if (AbsolutePath == "/favicon.ico") return ""; // always return nothing
 
-            if (AbsolutePath == "/Running") return Reply("Roblox Account Manager is running", true, Raw: "true");
+            if (AbsolutePath == "/Running") return Reply("Rogue Account Manager is running", true, Raw: "true");
 
             string Body = new StreamReader(request.InputStream).ReadToEnd();
             string Method = AbsolutePath.Substring(1);
@@ -1169,7 +1148,9 @@ namespace RBX_Alt_Manager
         private void AccountManager_Shown(object sender, EventArgs e)
         {
             if (!UpdateMultiRoblox() && !General.Get<bool>("HideRbxAlert"))
-                MessageBox.Show("WARNING: Roblox is currently running, multi roblox will not work until you restart the account manager with roblox closed.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("WARNING: Roblox is currently running, multi roblox will not work until you restart the account manager with roblox closed.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+            Utilities.EnsureStartMenuShortcut();
 
             if (!Login.Get<bool>("PersistentProfile") && Directory.Exists(ChromiumInstaller.ProfilesDir))
             {
@@ -1281,7 +1262,7 @@ namespace RBX_Alt_Manager
                     try { Directory.Delete(ChromiumInstaller.ChromiumDir, true); }
                     catch
                     {
-                        MessageBox.Show("Roblox Account Manager will now close since it can't delete the folder while it's in use.", "", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show("Rogue Account Manager will now close since it can't delete the folder while it's in use.", "", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         Process.Start("cmd.exe", $"/c rmdir /s /q \"{ChromiumInstaller.ChromiumDir}\"");
                         Environment.Exit(0);
                     }
@@ -1460,7 +1441,7 @@ namespace RBX_Alt_Manager
         private void ServerList_Click(object sender, EventArgs e)
         {
             if (AccountsList.Count == 0 || LastValidAccount == null)
-                MessageBox.Show("Some features may not work unless there is a valid account", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Some features may not work unless there is a valid account", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             if (ServerListForm.Visible)
             {
@@ -1519,7 +1500,7 @@ namespace RBX_Alt_Manager
 
         private void AccountManager_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (IsDownloadingChromium && !Utilities.YesNoPrompt("Roblox Account Manager", "Chromium is still being downloaded, exiting may corrupt your chromium installation and prevent account manager from working", "Exit anyways?", false))
+            if (IsDownloadingChromium && !Utilities.YesNoPrompt("Rogue Account Manager", "Chromium is still being downloaded, exiting may corrupt your chromium installation and prevent account manager from working", "Exit anyways?", false))
             {
                 e.Cancel = true;
 
@@ -1791,7 +1772,7 @@ namespace RBX_Alt_Manager
                     if (account.Fields.ContainsKey("SavedPlaceId") || account.Fields.ContainsKey("SavedJobId"))
                         HasSaved.Add(account);
 
-                if (HasSaved.Count > 0 && MessageBox.Show($"Are you sure you want to remove {HasSaved.Count} saved Place Ids?", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.OK)
+                if (HasSaved.Count > 0 && MessageBox.Show($"Are you sure you want to remove {HasSaved.Count} saved Place Ids?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.OK)
                     foreach (Account account in HasSaved)
                     {
                         account.RemoveField("SavedPlaceId");
@@ -1848,7 +1829,7 @@ namespace RBX_Alt_Manager
 
         private void sortAlphabeticallyToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            DialogResult result = MessageBox.Show($"Are you sure you want to sort every account alphabetically?", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            DialogResult result = MessageBox.Show($"Are you sure you want to sort every account alphabetically?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
 
             if (result == DialogResult.Yes)
             {
@@ -1965,10 +1946,10 @@ namespace RBX_Alt_Manager
         }
 
         private void infoToolStripMenuItem1_Click(object sender, EventArgs e) =>
-            MessageBox.Show("Roblox Account Manager created by ic3w0lf under the GNU GPLv3 license.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("Rogue Account Manager (based on Roblox Account Manager by ic3w0lf) under the GNU GPLv3 license.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
         private void groupsToolStripMenuItem_Click(object sender, EventArgs e) =>
-            MessageBox.Show("Groups can be sorted by naming them a number then whatever you want.\nFor example: You can put Group Apple on top by naming it '001 Apple' or '1Apple'.\nThe numbers will be hidden from the name but will be correctly sorted depending on the number.\nAccounts can also be dragged into groups.", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("Groups can be sorted by naming them a number then whatever you want.\nFor example: You can put Group Apple on top by naming it '001 Apple' or '1Apple'.\nThe numbers will be hidden from the name but will be correctly sorted depending on the number.\nAccounts can also be dragged into groups.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
         private void DonateButton_Click(object sender, EventArgs e) =>
             Process.Start("https://ic3w0lf22.github.io/donate.html");

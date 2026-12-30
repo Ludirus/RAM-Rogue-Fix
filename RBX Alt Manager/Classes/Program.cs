@@ -63,7 +63,7 @@ namespace RBX_Alt_Manager
             {
                 if (Directory.GetParent(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)).FullName.Contains(Path.GetTempPath().Remove(Path.GetTempPath().Length - 1)))
                 {
-                    MessageBox.Show("Roblox Account Manager must be extracted in order to function correctly!", "Roblox Account Manager", MessageBoxButtons.OK);
+                    MessageBox.Show("Rogue Account Manager must be extracted in order to function correctly!", "Rogue Account Manager", MessageBoxButtons.OK);
                     Environment.Exit(Stupid);
                 }
             }
@@ -91,7 +91,7 @@ namespace RBX_Alt_Manager
 
                 if (!File.Exists(Path.Combine(Parent.FullName, "AccountData.json")) && Files.Length > 1)
                 {
-                    if (!Utilities.YesNoPrompt("Roblox Account Manager", "It is recommended you install Roblox Account Manager to it's own folder", "Skip this check and install here anyways?", false))
+                    if (!Utilities.YesNoPrompt("Rogue Account Manager", "It is recommended you install Rogue Account Manager to it's own folder", "Skip this check and install here anyways?", false))
                         Environment.Exit(4);
                 }
             }
@@ -164,7 +164,7 @@ namespace RBX_Alt_Manager
             {
                 if (ndpKey == null || ndpKey.GetValue("Release") == null || (int)ndpKey.GetValue("Release") < 461808)
                 {
-                    if (MessageBox.Show("Failed to detect .NET Framework 4.7.2, would you like to install it now?\n(Required in order to use the account manager)\nIn case this error persists, fully re-install the account manager.", "Roblox Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    if (MessageBox.Show("Failed to detect .NET Framework 4.7.2, would you like to install it now?\n(Required in order to use the account manager)\nIn case this error persists, fully re-install the account manager.", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                         Process.Start("https://dotnet.microsoft.com/en-us/download/dotnet-framework");
                 }
             }
@@ -198,7 +198,7 @@ namespace RBX_Alt_Manager
                 }
             }
             else
-                MessageBox.Show("Roblox Account Manager is already running!", "Roblox Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Rogue Account Manager is already running!", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 #endif
         }
     }
