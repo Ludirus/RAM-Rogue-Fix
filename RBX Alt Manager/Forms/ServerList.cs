@@ -650,7 +650,6 @@ namespace RBX_Alt_Manager
             Task.Run(async () =>
             {
                 var WC = new WebClient();
-                var RNG = new Random();
                 var pinger = new Ping();
                 int t = 0;
                 bool IsUniversePlace = false;
@@ -722,8 +721,7 @@ namespace RBX_Alt_Manager
                             continue;
                         }
 
-                        int N2 = RNG.Next(32, 50);
-                        WC.Headers["User-Agent"] = $"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.{N2} (KHTML, like Gecko) Chrome/{string.Format("{0}.{1}.{2}.{3}", RNG.Next(93, 110), 0, RNG.Next(4950, 5162), RNG.Next(80, 212))} Safari/537.{N2}";
+                        WC.Headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0";
 
                         string IpJSON = await WC.DownloadStringTaskAsync(AccountManager.General.Get<string>("IPApiLink").Replace("<ip>", IP));
                         JObject IPJS = JObject.Parse(IpJSON);
