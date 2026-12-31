@@ -581,8 +581,11 @@ namespace RBX_Alt_Manager
 
         public static Account AddAccount(string SecurityToken, string Password = "", string AccountJSON = null)
         {
-            Account account = new Account(SecurityToken, AccountJSON);
+            return StoreAccount(new Account(SecurityToken, AccountJSON), Password);
+        }
 
+        internal static Account StoreAccount(Account account, string Password)
+        {
             if (account.Valid)
             {
                 account.Password = Password;
@@ -591,9 +594,8 @@ namespace RBX_Alt_Manager
 
                 if (exists != null)
                 {
+                    exists.SecurityToken = account.SecurityToken;
                     account = exists;
-
-                    exists.SecurityToken = SecurityToken;
                     if (!string.IsNullOrEmpty(Password))
                         exists.Password = Password;
                     exists.LastUse = DateTime.Now;
@@ -1294,7 +1296,7 @@ namespace RBX_Alt_Manager
             ImportAccountsForm.BringToFront();
         }
 
-        private const int UserPassLoginGapMs = 8000;
+        private const int UserPassLoginGapSeconds = 8;
 
         private async void bulkUserPassToolStripMenuItem_Click(object sender, EventArgs e)
         {
@@ -1323,9 +1325,12 @@ namespace RBX_Alt_Manager
 
                     if (index > 0)
                     {
-                        Text = $"{originalTitle} — Waiting for sign-in {index + 1} of {lines.Length}";
-                        await Task.Delay(UserPassLoginGapMs);
-                        if (IsDisposed || Disposing) return;
+                        for (int seconds = UserPassLoginGapSeconds; seconds > 0; seconds--)
+                        {
+                            Text = $"{originalTitle} — Opening {index + 1} of {lines.Length} in {seconds}s";
+                            await Task.Delay(1000);
+                            if (IsDisposed || Disposing) return;
+                        }
                     }
 
                     Text = $"{originalTitle} — Sign-in {index + 1} of {lines.Length}";
@@ -1452,8 +1457,8 @@ namespace RBX_Alt_Manager
             {
                 string res = await SelectedAccount.JoinServer(UserId, "", true);
 
-                if (!res.Contains("Success"))
-                    MessageBox.Show(res);
+                if (!string.IsNullOrEmpty(res) && !res.Contains("Success"))
+                    MessageBox.Show(this, res);
             }
         }
 

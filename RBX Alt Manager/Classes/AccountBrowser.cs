@@ -297,16 +297,19 @@ namespace RBX_Alt_Manager.Classes
 
                 if (!string.IsNullOrEmpty(capturedCookie))
                 {
+                    Account account = await Task.Run(() => new Account(capturedCookie)).ConfigureAwait(false);
+                    if (!account.Valid) return false;
                     string passwordToSave = string.Empty;
 
                     if (AccountManager.General.Get<bool>("SavePasswords") && !string.IsNullOrEmpty(Password) && loginUser.HasValue)
                     {
-                        Account probe = new Account(capturedCookie);
-                        if (probe.Valid && loginUser.Value.Id == probe.UserID && string.Equals(probe.Username, Username, StringComparison.OrdinalIgnoreCase))
+                        if (loginUser.Value.Id == account.UserID && string.Equals(account.Username, Username, StringComparison.OrdinalIgnoreCase))
                             passwordToSave = Password;
                     }
 
-                    return AccountManager.Instance.Invoke(new Func<bool>(() => AccountManager.AddAccount(capturedCookie, passwordToSave) != null)) is true;
+                    var manager = AccountManager.Instance;
+                    if (manager == null || manager.Disposing || manager.IsDisposed) return false;
+                    return manager.Invoke(new Func<bool>(() => AccountManager.StoreAccount(account, passwordToSave) != null)) is true;
                 }
 
                 return false;
@@ -373,7 +376,10 @@ namespace RBX_Alt_Manager.Classes
             if (Index >= 0 && ScreenGrid != null && ScreenGrid.Count > 0)
                 Position = ScreenGrid[Index % Math.Max(1, ScreenGrid.Count)];
             else
-                Position = new Vector2(Screen.PrimaryScreen.WorkingArea.Width / 2 - (Size.X / 2), Screen.PrimaryScreen.WorkingArea.Height / 2 - (Size.Y / 2));
+            {
+                var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+                Position = new Vector2(area.Left + Math.Max(0, (area.Width - Size.X) / 2), area.Top + Math.Max(0, (area.Height - Size.Y) / 2));
+            }
 
             List<string> args = new List<string>
             {

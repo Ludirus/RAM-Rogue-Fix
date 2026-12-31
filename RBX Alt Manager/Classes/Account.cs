@@ -95,7 +95,7 @@ namespace RBX_Alt_Manager
             
             AccountJSON ??= AccountManager.MainClient.Execute(MakeRequest("my/account/json", Method.Get)).Content;
 
-            if (!string.IsNullOrEmpty(AccountJSON) && Utilities.TryParseJson(AccountJSON, out AccountJson Data))
+            if (!string.IsNullOrEmpty(AccountJSON) && Utilities.TryParseJson(AccountJSON, out AccountJson Data) && Data != null && Data.UserId > 0 && !string.IsNullOrWhiteSpace(Data.Name))
             {
                 Username = Data.Name;
                 UserID = Data.UserId;

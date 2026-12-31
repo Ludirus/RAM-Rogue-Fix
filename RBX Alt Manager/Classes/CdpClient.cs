@@ -103,7 +103,8 @@ namespace RBX_Alt_Manager.Classes
                 catch { }
             }
 
-            if (string.IsNullOrEmpty(socketUrl))
+            if (!Uri.TryCreate(socketUrl, UriKind.Absolute, out Uri endpoint) ||
+                endpoint.Scheme != "ws" || !endpoint.IsLoopback || endpoint.Port != port)
                 throw new Exception("Could not attach to the browser.");
 
             ClientWebSocket socket = new ClientWebSocket();
@@ -111,7 +112,7 @@ namespace RBX_Alt_Manager.Classes
             using (CancellationTokenSource connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
                 connectTimeout.CancelAfter(TimeSpan.FromSeconds(10));
-                await socket.ConnectAsync(new Uri(socketUrl), connectTimeout.Token).ConfigureAwait(false);
+                await socket.ConnectAsync(endpoint, connectTimeout.Token).ConfigureAwait(false);
             }
 
             CdpClient client = new CdpClient(socket);
