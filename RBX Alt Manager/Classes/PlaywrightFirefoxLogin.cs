@@ -3,6 +3,8 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace RBX_Alt_Manager.Classes
@@ -13,7 +15,7 @@ namespace RBX_Alt_Manager.Classes
 
         public static async Task RunAsync(string username, string password, bool persistent)
         {
-            string profile = Path.Combine(Environment.CurrentDirectory, "firefox-profiles", $"_login_{Guid.NewGuid():N}");
+            string profile = Path.Combine(Environment.CurrentDirectory, "firefox-profiles", $"_login_{ProfileKey(username)}");
             Directory.CreateDirectory(Path.GetDirectoryName(profile));
 
             using IPlaywright playwright = await Playwright.CreateAsync().ConfigureAwait(false);
@@ -30,6 +32,7 @@ namespace RBX_Alt_Manager.Classes
             await using IBrowserContext context = await playwright.Firefox.LaunchPersistentContextAsync(profile, options).ConfigureAwait(false);
             IPage page = context.Pages.FirstOrDefault() ?? await context.NewPageAsync().ConfigureAwait(false);
             await page.GotoAsync(LoginUrl, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded }).ConfigureAwait(false);
+            await page.WaitForSelectorAsync("#login-username, #login-button", new PageWaitForSelectorOptions { Timeout = 30000 }).ConfigureAwait(false);
 
             if (!string.IsNullOrEmpty(username) || !string.IsNullOrEmpty(password))
             {
@@ -55,6 +58,15 @@ namespace RBX_Alt_Manager.Classes
                 }
                 catch { }
 
+                string pageText = string.Empty;
+                try { pageText = (await page.Locator("body").InnerTextAsync().ConfigureAwait(false)).ToLowerInvariant(); } catch { }
+
+                if (pageText.Contains("incorrect username") || pageText.Contains("incorrect password") || pageText.Contains("invalid username"))
+                    throw new InvalidOperationException("Roblox rejected the username or password.");
+
+                if (pageText.Contains("too many requests") || pageText.Contains("try again later"))
+                    throw new InvalidOperationException("Roblox is rate limiting this login. Try again later.");
+
                 try
                 {
                     typedPassword = await page.Locator("#login-password").InputValueAsync().ConfigureAwait(false);
@@ -77,9 +89,21 @@ namespace RBX_Alt_Manager.Classes
 
                 AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(capturedCookie, passwordToSave));
             }
+            else
+                Program.Logger.Error("[PlaywrightLogin] Login ended without a Roblox session cookie. Complete any verification or two-step prompt in the browser before retrying.");
 
             if (!persistent)
                 try { Directory.Delete(profile, true); } catch { }
+        }
+
+        private static string ProfileKey(string username)
+        {
+            if (string.IsNullOrWhiteSpace(username))
+                return "manual";
+
+            using SHA256 hash = SHA256.Create();
+            byte[] bytes = hash.ComputeHash(Encoding.UTF8.GetBytes(username.Trim().ToLowerInvariant()));
+            return string.Concat(bytes.Select(value => value.ToString("x2")));
         }
     }
 
