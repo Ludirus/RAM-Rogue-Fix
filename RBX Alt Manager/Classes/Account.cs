@@ -125,7 +125,25 @@ namespace RBX_Alt_Manager
 
         public RestRequest MakeRequest(string url, Method method = Method.Get) => new RestRequest(url, method).AddCookie(".ROBLOSECURITY", SecurityToken, "/", ".roblox.com");
 
+        internal static async Task<Account> FromVerifiedSessionAsync(string cookie)
+        {
+            var account = new Account { SecurityToken = cookie };
+            var user = await account.GetSessionIdentityAsync().ConfigureAwait(false);
+            account.UserID = user.id;
+            account.Username = user.name;
+            account.Valid = true;
+            account.LastUse = DateTime.Now;
+            return account;
+        }
+
         internal async Task ConfirmSessionAsync()
+        {
+            var user = await GetSessionIdentityAsync().ConfigureAwait(false);
+            if (user.id != UserID)
+                throw new InvalidOperationException("The saved session does not match this account. Sign in again using Add Account.");
+        }
+
+        private async Task<AuthenticatedUserJson> GetSessionIdentityAsync()
         {
             var request = MakeRequest("v1/users/authenticated");
             request.Timeout = 10000;
@@ -143,8 +161,10 @@ namespace RBX_Alt_Manager
             try { user = JObject.Parse(response.Content); }
             catch (JsonException) { throw new InvalidOperationException("Roblox returned an unreadable session response."); }
 
-            if (!long.TryParse(user["id"]?.ToString(), out long id) || id <= 0 || id != UserID)
-                throw new InvalidOperationException("The saved session does not match this account. Sign in again using Add Account.");
+            if (!long.TryParse(user["id"]?.ToString(), out long id) || id <= 0)
+                throw new InvalidOperationException("Roblox did not return a valid account ID.");
+
+            return new AuthenticatedUserJson { id = id, name = user["name"]?.ToString() };
         }
 
         public bool GetAuthTicket(out string Ticket)

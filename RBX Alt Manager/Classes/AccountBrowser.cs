@@ -334,6 +334,7 @@ namespace RBX_Alt_Manager.Classes
                 string typedPassword = null;
                 string capturedCookie = null;
                 bool verificationPending = false;
+                bool verificationFailed = false;
                 (long Id, string Name)? loginUser = null;
 
                 for (int tick = 0; tick < LoginPollTicks; tick++)
@@ -349,7 +350,14 @@ namespace RBX_Alt_Manager.Classes
                         {
                             loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
                             await Task.Delay(LoginPollMs).ConfigureAwait(false);
-                            if (await cdp.GetRoblosecurityAsync().ConfigureAwait(false) == capturedCookie) break;
+                            if (await cdp.GetRoblosecurityAsync().ConfigureAwait(false) == capturedCookie)
+                            {
+                                int status = await cdp.LoginPageStatusAsync().ConfigureAwait(false);
+                                CheckLoginStatus(status);
+                                if (status >= 0) break;
+                                verificationPending = true;
+                                verificationFailed = status == -2;
+                            }
                             capturedCookie = null;
                             continue;
                         }
@@ -359,12 +367,14 @@ namespace RBX_Alt_Manager.Classes
                         capturedCookie = null;
                         break;
                     }
+                    catch (LoginPageException) { throw; }
                     catch { capturedCookie = null; }
 
                     if (tick % 4 == 0)
                     {
                         int status = await cdp.LoginPageStatusAsync().ConfigureAwait(false);
-                        verificationPending = status == -1;
+                        verificationPending = status < 0;
+                        verificationFailed = status == -2;
                         CheckLoginStatus(status);
                     }
 
@@ -379,17 +389,18 @@ namespace RBX_Alt_Manager.Classes
 
                 if (string.IsNullOrEmpty(capturedCookie))
                 {
-                    if (verificationPending) throw new LoginPageException("Roblox verification was incomplete. Finish verification before continuing.");
+                    if (verificationPending) throw new VerificationException(verificationFailed
+                        ? "Roblox could not verify this sign-in. The account was not added."
+                        : "Roblox verification was incomplete. The account was not added.");
                     if (userPass) throw new InvalidOperationException("Sign-in ended before Roblox returned a session. Complete any verification in the browser.");
                     return;
                 }
 
-                var account = new Account(capturedCookie, remember: false);
-                if (!account.Valid || account.UserID <= 0 || string.IsNullOrWhiteSpace(account.Username))
-                    throw new InvalidOperationException("Roblox could not confirm this session. Try again shortly.");
+                var account = await Account.FromVerifiedSessionAsync(capturedCookie).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(account.Username))
+                    throw new InvalidOperationException("Roblox did not confirm the account name.");
 
-                ValidateLoginIdentity(account.UserID, loginUser?.Id, userPass);
-                await account.ConfirmSessionAsync().ConfigureAwait(false);
+                ValidateLoginIdentity(account, loginUser?.Id, userPass ? Username : null);
 
                 string passwordToSave = string.Empty;
                 if (loginUser.HasValue && AccountManager.General.Get<bool>("SavePasswords"))
@@ -407,12 +418,12 @@ namespace RBX_Alt_Manager.Classes
             }
         }
 
-        private static void ValidateLoginIdentity(long accountId, long? loginId, bool userPass)
+        private static void ValidateLoginIdentity(Account account, long? loginId, string requestedName)
         {
-            if (loginId.HasValue && loginId.Value != accountId)
+            if (loginId.HasValue && loginId.Value != account.UserID)
                 throw new InvalidOperationException("The session belongs to a different account. Try signing in again.");
-            if (userPass && !loginId.HasValue)
-                throw new InvalidOperationException("The browser could not confirm the signed-in account. Try adding it manually.");
+            if (requestedName != null && !string.Equals(requestedName.Trim(), account.Username, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The signed-in username does not match this entry. Use the Roblox username or Add Account.");
         }
 
         private static async Task OpenLoginPageAsync(CdpClient cdp, Process process, bool userPass)
@@ -455,6 +466,11 @@ namespace RBX_Alt_Manager.Classes
             if (status == 429) throw new LoginPageException("Roblox is limiting login requests. Wait before trying again.");
             if (status >= 500) throw new LoginPageException("Roblox login is temporarily unavailable. Try again later.");
             if (status >= 400) throw new LoginPageException($"Roblox returned HTTP {status} opening the login page.");
+        }
+
+        internal sealed class VerificationException : Exception
+        {
+            public VerificationException(string message) : base(message) { }
         }
 
         internal sealed class LoginPageException : Exception

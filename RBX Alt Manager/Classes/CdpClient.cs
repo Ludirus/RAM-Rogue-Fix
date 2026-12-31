@@ -295,7 +295,7 @@ namespace RBX_Alt_Manager.Classes
                 var code = entry && entry.responseStatus || 0;
                 if (code >= 400 && code < 500) return code;
                 var text = (document.body && document.body.innerText || '').trim().toLowerCase();
-                if (/verify you['\u2019]re human/.test(text)) return -1;
+                if (/verify you['\u2019]re human/.test(text)) return text.includes('please try again') ? -2 : -1;
                 if (text === 'priority shed') return 503;
                 if (text.indexOf('upstream connect error') === 0) return 504;
                 return code;

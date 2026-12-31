@@ -1246,6 +1246,10 @@ namespace RBX_Alt_Manager
             {
                 await new AccountBrowser().Login();
             }
+            catch (AccountBrowser.VerificationException ex)
+            {
+                OfferQuickLogin(ex.Message);
+            }
             catch (Exception x)
             {
                 Program.Logger.Error($"[Add_Click] An error was encountered attempting to login: {x}");
@@ -1264,6 +1268,13 @@ namespace RBX_Alt_Manager
         private void DLChromiumLabel_Click(object sender, EventArgs e) => DownloadProgressBar_Click(sender, e);
 
         private void manualToolStripMenuItem_Click(object sender, EventArgs e) => Add.PerformClick();
+
+        private void OfferQuickLogin(string message)
+        {
+            if (IsDisposed || Disposing) return;
+            if (Utilities.YesNoPrompt("Sign-in incomplete", message, "Use Quick Login with a device already signed in to Roblox?", false))
+                quickLoginAddToolStripMenuItem_Click(this, EventArgs.Empty);
+        }
 
         private void quickLoginAddToolStripMenuItem_Click(object sender, EventArgs e)
         {
@@ -1317,6 +1328,11 @@ namespace RBX_Alt_Manager
                         Text = $"{title} ({i + 1}/{lines.Length}) - Complete sign-in in Chromium";
                         await new AccountBrowser().Login(lines[i].Substring(0, separator).Trim(), lines[i].Substring(separator + 1));
                         added++;
+                    }
+                    catch (AccountBrowser.VerificationException ex)
+                    {
+                        OfferQuickLogin($"Added {added} of {lines.Length} accounts. Stopped at entry {i + 1}.\n\n{ex.Message}");
+                        return;
                     }
                     catch (AccountBrowser.LoginPageException ex)
                     {

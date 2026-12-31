@@ -163,10 +163,12 @@ namespace RBX_Alt_Manager
                             NewCodeButton.Enabled = false;
 
                             string cookie = await QuickLogin.RedeemAsync(session, token);
-                            Account added = AccountManager.AddAccount(cookie);
+                            var account = await Account.FromVerifiedSessionAsync(cookie);
+                            if (token.IsCancellationRequested || !Visible) return;
+                            if (string.IsNullOrWhiteSpace(account.Username))
+                                throw new InvalidOperationException("Roblox did not confirm the account name.");
 
-                            if (added == null)
-                                throw new Exception("Failed to verify the signed-in account.");
+                            AccountManager.AddAccount(account, string.Empty);
 
                             CancelSession();
                             Hide();
