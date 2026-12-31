@@ -19,7 +19,7 @@ namespace RBX_Alt_Manager.Classes
         private const string RobloxHomeUrl = "https://www.roblox.com/home";
         private const int LoginPollMs = 500;
         private const int LoginPollTicks = 480;
-        private const string LoginUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0";
+        private const string LoginUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
         private static Dictionary<int, Vector2> ScreenGrid;
         private static readonly string[] LastRunFiles = { "Current Session", "Current Tabs", "Last Session", "Last Tabs" };
