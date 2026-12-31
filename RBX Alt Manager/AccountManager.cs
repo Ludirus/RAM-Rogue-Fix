@@ -1248,7 +1248,7 @@ namespace RBX_Alt_Manager
             }
             catch (AccountBrowser.VerificationException ex)
             {
-                OfferQuickLogin(ex.Message);
+                Utilities.ShowMessage(ex.Message, "Sign-in incomplete", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch (Exception x)
             {
@@ -1268,13 +1268,6 @@ namespace RBX_Alt_Manager
         private void DLChromiumLabel_Click(object sender, EventArgs e) => DownloadProgressBar_Click(sender, e);
 
         private void manualToolStripMenuItem_Click(object sender, EventArgs e) => Add.PerformClick();
-
-        private void OfferQuickLogin(string message)
-        {
-            if (IsDisposed || Disposing) return;
-            if (Utilities.YesNoPrompt("Sign-in incomplete", message, "Use Quick Login with a device already signed in to Roblox?", false))
-                quickLoginAddToolStripMenuItem_Click(this, EventArgs.Empty);
-        }
 
         private void quickLoginAddToolStripMenuItem_Click(object sender, EventArgs e)
         {
@@ -1331,8 +1324,8 @@ namespace RBX_Alt_Manager
                     }
                     catch (AccountBrowser.VerificationException ex)
                     {
-                        OfferQuickLogin($"Added {added} of {lines.Length} accounts. Stopped at entry {i + 1}.\n\n{ex.Message}");
-                        return;
+                        failures.Add($"Stopped at entry {i + 1}. {ex.Message}");
+                        break;
                     }
                     catch (AccountBrowser.LoginPageException ex)
                     {
