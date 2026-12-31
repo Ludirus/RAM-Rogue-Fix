@@ -321,8 +321,8 @@ namespace RBX_Alt_Manager.Classes
                 }
 
                 bool userPass = !string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password);
-                await OpenLoginPageAsync(cdp, browserProcess, userPass).ConfigureAwait(false);
-                if (userPass && !await cdp.FillLoginAsync(Username, Password).ConfigureAwait(false))
+                bool formReady = await OpenLoginPageAsync(cdp, browserProcess, userPass).ConfigureAwait(false);
+                if (userPass && formReady && !await cdp.FillLoginAsync(Username, Password).ConfigureAwait(false))
                     throw new LoginPageException("Chromium could not fill the login form. Try Add Account manually.");
 
                 if (config?.PostNavigateScripts != null)
@@ -333,7 +333,7 @@ namespace RBX_Alt_Manager.Classes
 
                 string typedPassword = null;
                 string capturedCookie = null;
-                bool verificationPending = false;
+                bool verificationPending = !formReady;
                 bool verificationFailed = false;
                 (long Id, string Name)? loginUser = null;
 
@@ -348,18 +348,19 @@ namespace RBX_Alt_Manager.Classes
 
                         if (!string.IsNullOrEmpty(capturedCookie))
                         {
-                            loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
-                            await Task.Delay(LoginPollMs).ConfigureAwait(false);
-                            if (await cdp.GetRoblosecurityAsync().ConfigureAwait(false) == capturedCookie)
+                            int status = await cdp.LoginPageStatusAsync(checkHandoff: true).ConfigureAwait(false);
+                            CheckLoginStatus(status);
+                            verificationPending = status < 0;
+                            verificationFailed = status == -2;
+                            if (status > 0)
                             {
-                                int status = await cdp.LoginPageStatusAsync().ConfigureAwait(false);
-                                CheckLoginStatus(status);
-                                if (status >= 0) break;
-                                verificationPending = true;
-                                verificationFailed = status == -2;
+                                loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
+                                await Task.Delay(LoginPollMs).ConfigureAwait(false);
+                                if (await cdp.GetRoblosecurityAsync().ConfigureAwait(false) == capturedCookie &&
+                                    await cdp.LoginPageStatusAsync(checkHandoff: true).ConfigureAwait(false) > 0)
+                                    break;
                             }
                             capturedCookie = null;
-                            continue;
                         }
                     }
                     catch (Exception ex) when (CdpClient.MeansDisconnected(ex.Message))
@@ -426,7 +427,7 @@ namespace RBX_Alt_Manager.Classes
                 throw new InvalidOperationException("The signed-in username does not match this entry. Use the Roblox username or Add Account.");
         }
 
-        private static async Task OpenLoginPageAsync(CdpClient cdp, Process process, bool userPass)
+        private static async Task<bool> OpenLoginPageAsync(CdpClient cdp, Process process, bool userPass)
         {
             for (int attempt = 0; ; attempt++)
             {
@@ -437,7 +438,9 @@ namespace RBX_Alt_Manager.Classes
                     navigationFailed = !ex.Message.Contains("net::ERR_ABORTED");
                 }
 
-                for (int i = 0; i < 40; i++)
+                var deadline = Stopwatch.StartNew();
+                bool retry = false;
+                while (deadline.Elapsed < TimeSpan.FromSeconds(30))
                 {
                     if (process.HasExited) throw new InvalidOperationException("Chromium closed before login.");
                     int status = await cdp.LoginPageStatusAsync().ConfigureAwait(false);
@@ -445,19 +448,20 @@ namespace RBX_Alt_Manager.Classes
                     {
                         Program.Logger.Warn($"[Login] Roblox login unavailable (HTTP {status}). Waiting before retrying.");
                         await Task.Delay(15000).ConfigureAwait(false);
+                        retry = true;
                         break;
                     }
 
                     CheckLoginStatus(status);
-                    if (navigationFailed && i >= 2) throw new LoginPageException("Could not reach the Roblox login page. Try again later.");
-                    if (await cdp.WaitForSelectorAsync("#login-username", 1).ConfigureAwait(false)) return;
-                    if (i == 39)
-                    {
-                        if (!userPass) return;
-                        throw new LoginPageException("The Roblox sign-in form did not load. Try again later.");
-                    }
+                    if (status < 0) return false;
+                    if (!userPass && status > 0) return true;
+                    if (status > 0 && await cdp.WaitForSelectorAsync("#login-username", 1).ConfigureAwait(false) &&
+                        await cdp.WaitForSelectorAsync("#login-password", 1).ConfigureAwait(false)) return true;
+                    if (navigationFailed && deadline.Elapsed.TotalSeconds >= 2)
+                        throw new LoginPageException("Could not reach the Roblox login page. Try again later.");
                     await Task.Delay(300).ConfigureAwait(false);
                 }
+                if (!retry) throw new LoginPageException("The Roblox sign-in page did not finish loading. Try again later.");
             }
         }
 

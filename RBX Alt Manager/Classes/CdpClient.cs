@@ -288,7 +288,7 @@ namespace RBX_Alt_Manager.Classes
             return null;
         }
 
-        public async Task<int> LoginPageStatusAsync()
+        public async Task<int> LoginPageStatusAsync(bool checkHandoff = false)
         {
             var status = await EvalAsync(@"(function () {
                 var entry = performance.getEntriesByType('navigation')[0];
@@ -298,8 +298,11 @@ namespace RBX_Alt_Manager.Classes
                 if (/verify you['\u2019]re human/.test(text)) return text.includes('please try again') ? -2 : -1;
                 if (text === 'priority shed') return 503;
                 if (text.indexOf('upstream connect error') === 0) return 504;
-                return code;
-            })()").ConfigureAwait(false);
+                if (document.readyState === 'loading' || location.href === 'about:blank') return 0;
+                if (CHECK_HANDOFF && (document.querySelector('#login-username, #login-password') ||
+                    /two-step verification|2-step verification|enter the code/i.test(text))) return 0;
+                return code || 200;
+            })()".Replace("CHECK_HANDOFF", checkHandoff ? "true" : "false")).ConfigureAwait(false);
             return status?.Value<int>() ?? 0;
         }
 
@@ -361,6 +364,7 @@ namespace RBX_Alt_Manager.Classes
 
                 string text = answer?.Value<string>();
 
+                if (text == "blocked") return true;
                 if (string.IsNullOrEmpty(text))
                     continue;
 
@@ -382,7 +386,15 @@ namespace RBX_Alt_Manager.Classes
                 {
                     streak++;
 
-                    if (streak >= 2) return true;
+                    if (streak >= 2)
+                    {
+                        int status = await LoginPageStatusAsync().ConfigureAwait(false);
+                        if (status < 0) return true;
+                        if (status == 0) continue;
+                        if (status >= 400) return false;
+                        var result = await EvalAsync(BuildLoginSubmitScript(username, password), cancellationToken).ConfigureAwait(false);
+                        if (result?.Value<bool>() == true) return true;
+                    }
                 }
                 else
                 {
@@ -390,7 +402,7 @@ namespace RBX_Alt_Manager.Classes
                 }
             }
 
-            return false;
+            return streak >= 2;
         }
 
         public async Task<(long Id, string Name)?> ReadLoginUserAsync(long sinceMs, CancellationToken cancellationToken = default)
@@ -455,6 +467,22 @@ namespace RBX_Alt_Manager.Classes
             return lower.Contains("connection closed") || lower.Contains("connection lost") || lower.Contains("aborted");
         }
 
+        private static string BuildLoginSubmitScript(string username, string password)
+        {
+            return $@"(function () {{
+  var user = document.querySelector('#login-username');
+  var pass = document.querySelector('#login-password');
+  if (!user || !pass || user.value !== {JsonConvert.SerializeObject(username)} ||
+      pass.value !== {JsonConvert.SerializeObject(password)}) return false;
+  var button = document.querySelector('#login-button') ||
+    (pass.form && pass.form.querySelector('button[type=submit]'));
+  if (!button || button.matches(':disabled, [aria-disabled=true]') ||
+      !button.getClientRects().length || document.querySelector('[role=dialog], dialog[open]')) return false;
+  button.click();
+  return true;
+}})()";
+        }
+
         private static string BuildLoginFillLookScript(string username, string password, bool overwrite)
         {
             string userJson = JsonConvert.SerializeObject(username ?? string.Empty);
@@ -462,6 +490,8 @@ namespace RBX_Alt_Manager.Classes
             string overwriteLiteral = overwrite ? "true" : "false";
 
             return $@"(function () {{
+  if (document.querySelector('[role=dialog], dialog[open]') ||
+      /verify you['\u2019]re human/i.test(document.body.innerText)) return 'blocked';
   var look = function (selector, text) {{
     var field = document.querySelector(selector);
     if (!field) {{ return 'missing'; }}

@@ -1297,7 +1297,7 @@ namespace RBX_Alt_Manager
         private async void bulkUserPassToolStripMenuItem_Click(object sender, EventArgs e)
         {
             const string title = "User:Pass (Chromium)";
-            string input = ShowDialog("Enter one username:password per line.\nClick Sign in and finish verification in each window.", title, big: true);
+            string input = ShowDialog("Enter one username:password per line.\nComplete any verification in Chromium.", title, big: true);
             if (input == "/UC") return;
 
             var lines = input.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
@@ -1325,7 +1325,7 @@ namespace RBX_Alt_Manager
                     startedLogin = true;
                     try
                     {
-                        Text = $"{title} ({i + 1}/{lines.Length}) - Complete sign-in in Chromium";
+                        Text = $"{title} ({i + 1}/{lines.Length}) - Signing in";
                         await new AccountBrowser().Login(lines[i].Substring(0, separator).Trim(), lines[i].Substring(separator + 1));
                         added++;
                     }
