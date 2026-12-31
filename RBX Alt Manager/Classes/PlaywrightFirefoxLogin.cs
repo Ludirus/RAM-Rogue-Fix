@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace RBX_Alt_Manager.Classes
 {
@@ -42,6 +43,7 @@ namespace RBX_Alt_Manager.Classes
 
             string capturedCookie = null;
             string typedPassword = password;
+            string failure = null;
 
             for (int tick = 0; tick < 480; tick++)
             {
@@ -62,10 +64,16 @@ namespace RBX_Alt_Manager.Classes
                 try { pageText = (await page.Locator("body").InnerTextAsync().ConfigureAwait(false)).ToLowerInvariant(); } catch { }
 
                 if (pageText.Contains("incorrect username") || pageText.Contains("incorrect password") || pageText.Contains("invalid username"))
-                    throw new InvalidOperationException("Roblox rejected the username or password.");
+                {
+                    failure = "Roblox rejected the username or password.";
+                    break;
+                }
 
                 if (pageText.Contains("too many requests") || pageText.Contains("try again later"))
-                    throw new InvalidOperationException("Roblox is rate limiting this login. Try again later.");
+                {
+                    failure = "Roblox is rate limiting this login. Try again later.";
+                    break;
+                }
 
                 try
                 {
@@ -76,7 +84,12 @@ namespace RBX_Alt_Manager.Classes
                 await page.WaitForTimeoutAsync(500).ConfigureAwait(false);
             }
 
-            if (!string.IsNullOrEmpty(capturedCookie))
+            if (!string.IsNullOrEmpty(failure))
+            {
+                Program.Logger.Error($"[PlaywrightLogin] {failure}");
+                MessageBox.Show(failure, "Login", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            else if (!string.IsNullOrEmpty(capturedCookie))
             {
                 string passwordToSave = string.Empty;
 
