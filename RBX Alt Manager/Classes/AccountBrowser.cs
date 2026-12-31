@@ -271,8 +271,7 @@ namespace RBX_Alt_Manager.Classes
                 WipeDirectory(profile);
 
             BrowserConfig config = LoadBrowserConfig();
-            List<string> loginArguments = Arguments?.ToList() ?? new List<string>();
-            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, loginArguments.ToArray(), config).ConfigureAwait(false);
+            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, Arguments, config).ConfigureAwait(false);
 
             if (!port.HasValue)
             {
@@ -384,6 +383,8 @@ namespace RBX_Alt_Manager.Classes
 
                     AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(capturedCookie, passwordToSave));
                 }
+                else if (!string.IsNullOrEmpty(Username))
+                    throw new InvalidOperationException("The Chromium sign-in ended before a session was available.");
             }
             finally
             {
@@ -448,7 +449,11 @@ namespace RBX_Alt_Manager.Classes
             if (Index >= 0 && ScreenGrid != null && ScreenGrid.Count > 0)
                 Position = ScreenGrid[Index % Math.Max(1, ScreenGrid.Count)];
             else
-                Position = new Vector2(Screen.PrimaryScreen.WorkingArea.Width / 2 - (Size.X / 2), Screen.PrimaryScreen.WorkingArea.Height / 2 - (Size.Y / 2));
+            {
+                var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+                Size = new Vector2(Math.Min(Size.X, area.Width), Math.Min(Size.Y, area.Height));
+                Position = new Vector2(area.Left + (area.Width - Size.X) / 2, area.Top + (area.Height - Size.Y) / 2);
+            }
 
             List<string> args = new List<string>
             {

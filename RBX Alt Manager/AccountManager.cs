@@ -68,7 +68,6 @@ namespace RBX_Alt_Manager
         public static string CurrentVersion;
         public OLVListItem SelectedAccountItem { get; private set; }
         private WebServer AltManagerWS;
-        private string WSPassword { get; set; }
         public System.Timers.Timer AutoCookieRefresh { get; private set; }
 
         public static IniFile IniSettings;
@@ -168,7 +167,7 @@ namespace RBX_Alt_Manager
             if (!WebServer.Exists("AllowGetAccounts")) WebServer.Set("AllowGetAccounts", "false");
             if (!WebServer.Exists("AllowLaunchAccount")) WebServer.Set("AllowLaunchAccount", "false");
             if (!WebServer.Exists("AllowAccountEditing")) WebServer.Set("AllowAccountEditing", "false");
-            if (!WebServer.Exists("Password")) WebServer.Set("Password", ""); else WSPassword = WebServer.Get("Password");
+            if (!WebServer.Exists("Password")) WebServer.Set("Password", "");
             if (!WebServer.Exists("EveryRequestRequiresPassword")) WebServer.Set("EveryRequestRequiresPassword", "false");
             if (!WebServer.Exists("AllowExternalConnections")) WebServer.Set("AllowExternalConnections", "false");
 
@@ -916,9 +915,11 @@ namespace RBX_Alt_Manager
             string Account = request.QueryString["Account"];
             string Password = request.QueryString["Password"];
 
-            if (WebServer.Get<bool>("EveryRequestRequiresPassword") && (WSPassword.Length < 6 || Password != WSPassword)) return Reply("Invalid Password, make sure your password contains 6 or more characters", false, 401, "Invalid Password");
+            string configuredPassword = WebServer.Get("Password");
+            bool authorized = configuredPassword?.Length >= 6 && Password == configuredPassword;
+            if (WebServer.Get<bool>("EveryRequestRequiresPassword") && !authorized) return Reply("Invalid Password", false, 401, "Invalid Password");
 
-            if ((Method == "GetCookie" || Method == "GetAccounts" || Method == "LaunchAccount" || Method == "FollowUser") && ((WSPassword != null && WSPassword.Length < 6) || (Password != null && Password != WSPassword))) return Reply("Invalid Password, make sure your password contains 6 or more characters", false, 401, "Invalid Password");
+            if ((Method == "GetCookie" || Method == "GetAccounts" || Method == "GetAccountsJson" || Method == "LaunchAccount" || Method == "FollowUser") && !authorized) return Reply("Invalid Password", false, 401, "Invalid Password");
 
             if (Method == "GetAccounts")
             {
@@ -934,7 +935,8 @@ namespace RBX_Alt_Manager
                     Names += acc.Username + ",";
                 }
 
-                return Reply(Names.Remove(Names.Length - 1), true, Raw: Names.Remove(Names.Length - 1));
+                string names = Names.TrimEnd(',');
+                return Reply(names, true, Raw: names);
             }
 
             if (Method == "GetAccountsJson")
@@ -942,7 +944,7 @@ namespace RBX_Alt_Manager
                 if (!WebServer.Get<bool>("AllowGetAccounts")) return Reply("Method `GetAccountsJson` not allowed", false, 401, "Method not allowed");
 
                 string GroupFilter = request.QueryString["Group"];
-                bool ShowCookies = WSPassword.Length >= 6 && Password != WSPassword && request.QueryString["IncludeCookies"] == "true" && WebServer.Get<bool>("AllowGetCookie");
+                bool ShowCookies = authorized && request.QueryString["IncludeCookies"] == "true" && WebServer.Get<bool>("AllowGetCookie");
 
                 List<object> Objects = new List<object>();
 
@@ -1123,7 +1125,7 @@ namespace RBX_Alt_Manager
             }
             if (Method == "SetDescription" && !string.IsNullOrEmpty(Body))
             {
-                if (!WebServer.Get<bool>("AllowAccountEditing")) Reply("Method `SetDescription` not allowed", false, Raw: "Method not allowed");
+                if (!WebServer.Get<bool>("AllowAccountEditing")) return Reply("Method `SetDescription` not allowed", false, Raw: "Method not allowed");
 
                 account.Description = Body;
                 UpdateAccountView(account);
@@ -1266,65 +1268,45 @@ namespace RBX_Alt_Manager
 
         private const int UserPassLoginGapMs = 8000;
 
-        private async Task ImportUserPassAsync(string title)
+        private async void bulkUserPassToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            string Combos = ShowDialog("Separate the accounts with new lines\nMust be in user:pass form", title, big: true);
+            const string title = "User:Pass (Chromium)";
+            string input = ShowDialog("Enter one username:password per line.", title, big: true);
+            if (input == "/UC") return;
 
-            if (Combos == "/UC") return;
-
-            List<string> ComboList = Combos
-                .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.Trim())
-                .Where(line => line.Contains(':'))
-                .ToList();
-
-            var Size = new System.Numerics.Vector2(455, 485);
-            AccountBrowser.CreateGrid(Size);
-
-            bool startedLogin = false;
-            for (int i = 0; i < ComboList.Count; i++)
+            var lines = input.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+            string previousTitle = Text;
+            bulkUserPassToolStripMenuItem.Enabled = false;
+            try
             {
-                string Combo = ComboList[i];
-                int separator = Combo.IndexOf(':');
-                string user = Combo.Substring(0, separator).Trim();
-                string pass = Combo.Substring(separator + 1);
-
-                if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass)) continue;
-                if (startedLogin) await Task.Delay(UserPassLoginGapMs);
-                startedLogin = true;
-
-                try
+                for (int i = 0; i < lines.Length; i++)
                 {
-                    await new AccountBrowser { Index = i, Size = Size }.Login(user, pass);
+                    Text = $"{title} ({i + 1}/{lines.Length})";
+                    int separator = lines[i].IndexOf(':');
+                    if (separator < 1 || separator == lines[i].Length - 1 || string.IsNullOrWhiteSpace(lines[i].Substring(0, separator)))
+                        throw new FormatException($"Entry {i + 1} needs a username and password.");
+
+                    if (i > 0) await Task.Delay(UserPassLoginGapMs);
+                    if (IsDisposed || Disposing) return;
+                    await new AccountBrowser().Login(lines[i].Substring(0, separator).Trim(), lines[i].Substring(separator + 1));
                 }
-                catch (Exception ex)
+            }
+            catch (Exception ex)
+            {
+                Program.Logger.Warn($"[UserPass] {Text}: {ex.GetType().Name}");
+                if (!IsDisposed) MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                if (!IsDisposed)
                 {
-                    Program.Logger.Error($"[userPass] Failed to login {user}: {ex}");
-                    MessageBox.Show($"Failed to login {user}:\n{ex.Message}", title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Text = previousTitle;
+                    bulkUserPassToolStripMenuItem.Enabled = true;
                 }
             }
         }
 
-        private async void bulkUserPassToolStripMenuItem_Click(object sender, EventArgs e) => await ImportUserPassAsync("Import by User:Pass");
-
-        private async void legacyUserPassToolStripMenuItem_Click(object sender, EventArgs e) => await ImportUserPassAsync("User:Pass (Chromium)");
-
-        private async void legacyUserLoginToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            string Combos = ShowDialog("Separate the accounts with new lines\nMust be in user:login form", "Legacy User:Login (CBP)", big: true);
-
-            if (Combos == "/UC") return;
-
-            foreach (string line in Combos.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                string Combo = line.Trim();
-                int separator = Combo.IndexOf(':');
-
-                if (separator <= 0 || separator == Combo.Length - 1) continue;
-
-                await new AccountBrowser().Login(Combo.Substring(0, separator), Combo.Substring(separator + 1));
-            }
-        }
 
         private void AccountsView_SelectedIndexChanged(object sender, EventArgs e)
         {
