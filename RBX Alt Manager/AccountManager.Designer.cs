@@ -990,7 +990,7 @@ namespace RBX_Alt_Manager
             this.DLChromiumLabel.Name = "DLChromiumLabel";
             this.DLChromiumLabel.Size = new System.Drawing.Size(127, 13);
             this.DLChromiumLabel.TabIndex = 1006;
-            this.DLChromiumLabel.Text = "Downloading Chromium...";
+            this.DLChromiumLabel.Text = "Downloading Firefox...";
             this.DLChromiumLabel.Visible = false;
             this.DLChromiumLabel.Click += new System.EventHandler(this.DLChromiumLabel_Click);
             // 
