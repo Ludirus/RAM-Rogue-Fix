@@ -32,7 +32,7 @@ namespace RBX_Alt_Manager.Forms
             HideMRobloxCB.Checked = AccountManager.General.Get<bool>("HideRbxAlert");
             DisableImagesCB.Checked = AccountManager.General.Get<bool>("DisableImages");
             ShuffleLowestServerCB.Checked = AccountManager.General.Get<bool>("ShuffleChoosesLowestServer");
-            MultiRobloxCB.Checked = AccountManager.General.Get<bool>("EnableMultiRbx");
+            MultiRobloxCB.Checked = AccountManager.General.Get<bool>("EnableMultiRbx") && AccountManager.Instance.UpdateMultiRoblox();
             RegionFormatTB.Text = AccountManager.General.Get<string>("ServerRegionFormat");
             MaxRecentGamesNumber.Value = AccountManager.General.Get<int>("MaxRecentGames");
 
@@ -170,11 +170,17 @@ namespace RBX_Alt_Manager.Forms
 
         private void MultiRobloxCB_CheckedChanged(object sender, EventArgs e)
         {
-            AccountManager.General.Set("EnableMultiRbx", MultiRobloxCB.Checked ? "true" : "false");
-            AccountManager.IniSettings.Save("RAMSettings.ini");
+            if (!SettingsLoaded) return;
 
+            AccountManager.General.Set("EnableMultiRbx", MultiRobloxCB.Checked ? "true" : "false");
             if (!AccountManager.Instance.UpdateMultiRoblox())
-                Utilities.ShowMessage("Roblox is currently running, multi roblox will not work if roblox is open.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            {
+                MultiRobloxCB.Checked = false;
+                Utilities.ShowMessage("Multi Roblox is unavailable. Close Roblox and try again.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            AccountManager.IniSettings.Save("RAMSettings.ini");
+            AccountManager.Instance.UpdateAccountStatus();
         }
 
         private void AutoCookieRefreshCB_CheckedChanged(object sender, EventArgs e)

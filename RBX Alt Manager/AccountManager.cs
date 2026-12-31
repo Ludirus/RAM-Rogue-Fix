@@ -18,7 +18,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -55,7 +54,6 @@ namespace RBX_Alt_Manager
         private ServerList ServerListForm;
         private AccountUtils UtilsForm;
         private ImportForm ImportAccountsForm;
-        private QuickLoginForm QuickLoginAccountsForm;
         private AccountFields FieldsForm;
         private ThemeEditor ThemeForm;
         private AccountControl ControlForm;
@@ -80,13 +78,15 @@ namespace RBX_Alt_Manager
         public static IniSection Login;
 
         private static Mutex rbxMultiMutex;
+        private static Mutex legacyMultiMutex;
+        private static EventWaitHandle legacyMultiEvent;
+        internal bool MultiRobloxActive => rbxMultiMutex != null;
         private readonly static object saveLock = new object();
         private readonly static object rgSaveLock = new object();
         public event EventHandler<GameArgs> RecentGameAdded;
 
         private bool IsResettingPassword;
         private bool IsDownloadingChromium;
-        private bool LaunchNext;
         private CancellationTokenSource LauncherToken;
 
         private static readonly byte[] Entropy = new byte[] { 0x52, 0x4f, 0x42, 0x4c, 0x4f, 0x58, 0x20, 0x41, 0x43, 0x43, 0x4f, 0x55, 0x4e, 0x54, 0x20, 0x4d, 0x41, 0x4e, 0x41, 0x47, 0x45, 0x52, 0x20, 0x7c, 0x20, 0x3a, 0x29, 0x20, 0x7c, 0x20, 0x42, 0x52, 0x4f, 0x55, 0x47, 0x48, 0x54, 0x20, 0x54, 0x4f, 0x20, 0x59, 0x4f, 0x55, 0x20, 0x42, 0x55, 0x59, 0x20, 0x69, 0x63, 0x33, 0x77, 0x30, 0x6c, 0x66 };
@@ -150,6 +150,7 @@ namespace RBX_Alt_Manager
             if (!General.Exists("AutoCookieRefresh")) General.Set("AutoCookieRefresh", "true");
             if (!General.Exists("AutoCloseLastProcess")) General.Set("AutoCloseLastProcess", "true");
             if (!General.Exists("ShowUserBubble")) General.Set("ShowUserBubble", "true");
+            if (!General.Exists("EnableMultiRbx")) General.Set("EnableMultiRbx", "false");
             if (!General.Exists("ShowPresence")) General.Set("ShowPresence", "true");
             if (!General.Exists("PresenceUpdateRate")) General.Set("PresenceUpdateRate", "5");
             if (!General.Exists("UnlockFPS")) General.Set("UnlockFPS", "false");
@@ -186,6 +187,7 @@ namespace RBX_Alt_Manager
             SelectedAccounts = new List<Account>();
 
             AccountsView.SetObjects(AccountsList);
+            UpdateAccountStatus();
 
 
             AccountsView.UnfocusedHighlightBackgroundColor = Color.FromArgb(0, 150, 215);
@@ -241,7 +243,7 @@ namespace RBX_Alt_Manager
                 e.Effect = DragDropEffects.Copy;
         }
 
-        private void Sink_Dropped(object sender, OlvDropEventArgs e)
+        private async void Sink_Dropped(object sender, OlvDropEventArgs e)
         {
             if (e.Effect == DragDropEffects.Copy)
             {
@@ -249,8 +251,23 @@ namespace RBX_Alt_Manager
                 Regex RSecRegex = new Regex(@"(_\|WARNING:-DO-NOT-SHARE-THIS\.--Sharing-this-will-allow-someone-to-log-in-as-you-and-to-steal-your-ROBUX-and-items\.\|\w+)");
                 MatchCollection RSecMatches = RSecRegex.Matches(Text);
 
+                int failed = 0;
                 foreach (Match match in RSecMatches)
-                    AddAccount(match.Value);
+                {
+                    try
+                    {
+                        var account = await Account.FromVerifiedSessionAsync(match.Value);
+                        if (IsDisposed || Disposing) return;
+                        AddAccount(account, string.Empty);
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.Logger.Warn($"[DropAccount] {ex.GetType().Name}");
+                        failed++;
+                    }
+                }
+                if (failed > 0 && !IsDisposed)
+                    Utilities.ShowMessage(this, $"Could not import {failed} of {RSecMatches.Count} cookies.", "Import Cookies", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -262,6 +279,7 @@ namespace RBX_Alt_Manager
             AccountsView.InvokeIfRequired(() =>
             {
                 AccountsView.BuildList();
+                UpdateAccountStatus();
                 if (AccountsView.ShowGroups) AccountsView.BuildGroups();
 
                 if (obj != null)
@@ -590,7 +608,7 @@ namespace RBX_Alt_Manager
 
         internal static Account AddAccount(Account account, string Password)
         {
-            if (account.Valid)
+            if (account?.Valid == true && account.UserID > 0 && !string.IsNullOrWhiteSpace(account.Username))
             {
 
                 Account exists = AccountsList.AsReadOnly().FirstOrDefault(acc => acc.UserID == account.UserID);
@@ -598,6 +616,10 @@ namespace RBX_Alt_Manager
                 if (exists != null)
                 {
                     exists.SecurityToken = account.SecurityToken;
+                    exists.CSRFToken = null;
+                    exists.TokenSet = default;
+                    exists.Valid = true;
+                    exists.Username = account.Username;
                     account = exists;
                     if (!string.IsNullOrEmpty(Password)) exists.Password = Password;
                     exists.LastUse = DateTime.Now;
@@ -671,7 +693,6 @@ namespace RBX_Alt_Manager
             ServerListForm = new ServerList();
             UtilsForm = new AccountUtils();
             ImportAccountsForm = new ImportForm();
-            QuickLoginAccountsForm = new QuickLoginForm();
             FieldsForm = new AccountFields();
             ThemeForm = new ThemeEditor();
             RGForm = new RecentGamesForm();
@@ -720,33 +741,20 @@ namespace RBX_Alt_Manager
 
             if (General.Get<bool>("CheckForUpdates"))
             {
-                Task.Run(() =>
+                _ = Task.Run(async () =>
                 {
                     try
                     {
-                        ServicePointManager.Expect100Continue = true;
-                        ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12 | SecurityProtocolType.Ssl3;
+                        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                        var release = await UpdateRelease.GetLatestAsync(client);
+                        if (release == null || IsDisposed || Disposing) return;
+                        if (!Utilities.YesNoPrompt("Rogue Account Manager", $"Version {release.DisplayVersion} is available.", "Would you like to update now?")) return;
 
-                        WebClient WC = new WebClient();
-                        Assembly assembly = Assembly.GetExecutingAssembly();
-                        FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(assembly.Location);
-                        WC.Headers["User-Agent"] = "Rogue-Account-Manager";
-                        string Releases = WC.DownloadString("https://api.github.com/repos/Ludirus/RAM-Rogue-Fix/releases/latest");
-                        Match match = Regex.Match(Releases, @"""tag_name"":\s*""?([^""]+)");
-
-                        if (match.Success && Utilities.TryParseVersion(match.Groups[1].Value, out Version latestVersion) && Utilities.TryParseVersion(fvi.FileVersion, out Version currentVersion) && latestVersion > currentVersion)
-                        {
-                            bool ShouldUpdate = Utilities.YesNoPrompt("Rogue Account Manager", "An update is available", "Would you like to update now?");
-
-                            if (ShouldUpdate)
-                            {
-                                File.WriteAllBytes(AFN, File.ReadAllBytes(Application.ExecutablePath));
-                                Process.Start(AFN, "-update");
-                                Environment.Exit(1);
-                            }
-                        }
+                        File.Copy(Application.ExecutablePath, AFN, true);
+                        Process.Start(AFN, "-update");
+                        Environment.Exit(1);
                     }
-                    catch { }
+                    catch (Exception ex) { Program.Logger.Warn($"[Update] {ex.GetType().Name}"); }
                 });
             }
 
@@ -846,6 +854,13 @@ namespace RBX_Alt_Manager
             AccountsView.CellEditActivation = ObjectListView.CellEditActivateMode.DoubleClick;
 
             Controls.ApplyTheme();
+            var background = ThemeEditor.ButtonsBackground;
+            bool dark = background.GetBrightness() < 0.5f;
+            foreach (var button in new Button[] { Add, Remove, OpenBrowser, Follow, JoinServer, CheckSessionButton })
+            {
+                button.FlatAppearance.MouseOverBackColor = dark ? ControlPaint.Light(background, 0.08f) : ControlPaint.Dark(background, 0.04f);
+                button.FlatAppearance.MouseDownBackColor = dark ? ControlPaint.Light(background, 0.15f) : ControlPaint.Dark(background, 0.09f);
+            }
             SaveTooltip.BackColor = ThemeEditor.FormsBackground;
             SaveTooltip.ForeColor = ThemeEditor.FormsForeground;
 
@@ -853,7 +868,6 @@ namespace RBX_Alt_Manager
             ServerListForm.ApplyTheme();
             UtilsForm.ApplyTheme();
             ImportAccountsForm.ApplyTheme();
-            QuickLoginAccountsForm.ApplyTheme();
             FieldsForm.ApplyTheme();
             ThemeForm.ApplyTheme();
             RGForm.ApplyTheme();
@@ -1018,7 +1032,7 @@ namespace RBX_Alt_Manager
                 string FollowUser = request.QueryString["FollowUser"];
                 string JoinVIP = request.QueryString["JoinVIP"];
 
-                account.JoinServer(PlaceId, JobID, FollowUser == "true", JoinVIP == "true");
+                _ = account.JoinServer(PlaceId, JobID, FollowUser == "true", JoinVIP == "true");
 
                 return Reply($"Launched {Account} to {PlaceId}", true);
             }
@@ -1032,7 +1046,7 @@ namespace RBX_Alt_Manager
                 if (!GetUserID(User, out long UserId, out var Response))
                     return Reply("Failed to look up the username.", false);
 
-                account.JoinServer(UserId, "", true);
+                _ = account.JoinServer(UserId, "", true);
 
                 return Reply($"Joining {User}'s game on {Account}", true);
             }
@@ -1176,8 +1190,14 @@ namespace RBX_Alt_Manager
 
         private void AccountManager_Shown(object sender, EventArgs e)
         {
-            if (!UpdateMultiRoblox() && !General.Get<bool>("HideRbxAlert"))
-                Utilities.ShowMessage("WARNING: Roblox is currently running, multi roblox will not work until you restart the account manager with roblox closed.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!UpdateMultiRoblox())
+            {
+                General.Set("EnableMultiRbx", "false");
+                IniSettings.Save("RAMSettings.ini");
+                if (!General.Get<bool>("HideRbxAlert"))
+                    Utilities.ShowMessage("Multi Roblox is unavailable. Close Roblox and try enabling it again in Settings.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            UpdateAccountStatus();
 
             Utilities.EnsureStartMenuShortcut();
 
@@ -1187,24 +1207,61 @@ namespace RBX_Alt_Manager
 
         public bool UpdateMultiRoblox()
         {
-            bool Enabled = General.Get<bool>("EnableMultiRbx");
-
-            if (Enabled && rbxMultiMutex == null)
-                try
-                {
-                    rbxMultiMutex = new Mutex(true, "ROBLOX_singletonMutex");
-
-                    if (!rbxMultiMutex.WaitOne(TimeSpan.Zero, true))
-                        return false;
-                }
-                catch { return false; }
-            else if (!Enabled && rbxMultiMutex != null)
+            if (!General.Get<bool>("EnableMultiRbx"))
             {
-                rbxMultiMutex.Close();
-                rbxMultiMutex = null;
+                ReleaseMultiRoblox();
+                return true;
             }
 
-            return true;
+            if (rbxMultiMutex != null) return true;
+            try
+            {
+                const string legacyName = "ROBLOX_singletonEvent";
+                try { legacyMultiMutex = AcquireInstanceMutex(legacyName); }
+                catch (WaitHandleCannotBeOpenedException)
+                {
+                    legacyMultiEvent = EventWaitHandle.OpenExisting(legacyName, System.Security.AccessControl.EventWaitHandleRights.Synchronize);
+                }
+                rbxMultiMutex = AcquireInstanceMutex("ROBLOX_singletonMutex");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                ReleaseMultiRoblox();
+                Program.Logger.Warn($"[MultiRoblox] {ex.GetType().Name}");
+                return false;
+            }
+        }
+
+        private static Mutex AcquireInstanceMutex(string name)
+        {
+            var candidate = new Mutex(true, name, out bool created);
+            if (created) return candidate;
+            try
+            {
+                if (candidate.WaitOne(0)) return candidate;
+            }
+            catch (AbandonedMutexException) { return candidate; }
+            catch
+            {
+                candidate.Dispose();
+                throw;
+            }
+            candidate.Dispose();
+            throw new InvalidOperationException("Multi Roblox is already in use.");
+        }
+
+        private static void ReleaseMultiRoblox()
+        {
+            foreach (var mutex in new[] { rbxMultiMutex, legacyMultiMutex })
+            {
+                if (mutex == null) continue;
+                mutex.ReleaseMutex();
+                mutex.Dispose();
+            }
+            rbxMultiMutex = legacyMultiMutex = null;
+            legacyMultiEvent?.Dispose();
+            legacyMultiEvent = null;
         }
 
         private void Remove_Click(object sender, EventArgs e)
@@ -1240,24 +1297,29 @@ namespace RBX_Alt_Manager
 
         private async void Add_Click(object sender, EventArgs e)
         {
+            if (!Add.Enabled) return;
+            Add.Text = "Signing in...";
             Add.Enabled = false;
-
+            bulkUserPassToolStripMenuItem.Enabled = false;
             try
             {
-                await new AccountBrowser().Login();
+                var account = await BrowserLogin.SignInAsync(this);
+                if (account != null && !IsDisposed) AddAccount(account, string.Empty);
             }
-            catch (AccountBrowser.VerificationException ex)
+            catch (Exception ex)
             {
-                Utilities.ShowMessage(ex.Message, "Sign-in incomplete", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Program.Logger.Warn($"[AddAccount] {ex.GetType().Name}");
+                if (!IsDisposed) Utilities.ShowMessage(ex.Message, "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-            catch (Exception x)
+            finally
             {
-                Program.Logger.Error($"[Add_Click] An error was encountered attempting to login: {x}");
-
-                Utilities.ShowMessage(x.Message, "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!IsDisposed)
+                {
+                    Add.Text = "Add Account";
+                    Add.Enabled = true;
+                    bulkUserPassToolStripMenuItem.Enabled = true;
+                }
             }
-
-            Add.Enabled = true;
         }
 
         private void DownloadProgressBar_Click(object sender, EventArgs e)
@@ -1268,13 +1330,6 @@ namespace RBX_Alt_Manager
         private void DLChromiumLabel_Click(object sender, EventArgs e) => DownloadProgressBar_Click(sender, e);
 
         private void manualToolStripMenuItem_Click(object sender, EventArgs e) => Add.PerformClick();
-
-        private void quickLoginAddToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            QuickLoginAccountsForm.Show();
-            QuickLoginAccountsForm.WindowState = FormWindowState.Normal;
-            QuickLoginAccountsForm.BringToFront();
-        }
 
         private void addAccountsToolStripMenuItem_Click(object sender, EventArgs e) => Add.PerformClick();
 
@@ -1299,7 +1354,10 @@ namespace RBX_Alt_Manager
             var failures = new List<string>();
             int added = 0;
             bool startedLogin = false;
+            var size = new System.Numerics.Vector2(455, 485);
+            AccountBrowser.CreateGrid(size);
             bulkUserPassToolStripMenuItem.Enabled = false;
+            Add.Text = "Adding...";
             Add.Enabled = false;
             try
             {
@@ -1319,7 +1377,8 @@ namespace RBX_Alt_Manager
                     try
                     {
                         Text = $"{title} ({i + 1}/{lines.Length}) - Signing in";
-                        await new AccountBrowser().Login(lines[i].Substring(0, separator).Trim(), lines[i].Substring(separator + 1));
+                        var browser = new AccountBrowser { Index = i, Size = size };
+                        await browser.Login(lines[i].Substring(0, separator).Trim(), lines[i].Substring(separator + 1));
                         added++;
                     }
                     catch (AccountBrowser.VerificationException ex)
@@ -1347,6 +1406,7 @@ namespace RBX_Alt_Manager
                 if (!IsDisposed)
                 {
                     Text = previousTitle;
+                    Add.Text = "Add Account";
                     bulkUserPassToolStripMenuItem.Enabled = true;
                     Add.Enabled = true;
                 }
@@ -1354,8 +1414,65 @@ namespace RBX_Alt_Manager
         }
 
 
+        private bool checkingSessions;
+
+        internal void UpdateAccountStatus()
+        {
+            if (AccountsView == null || AccountsList == null || IsDisposed) return;
+            int selected = AccountsView.SelectedObjects.Count;
+            AccountStatusLabel.Text = $"{AccountsList.Count} accounts   ·   {selected} selected   ·   Multi Roblox {(MultiRobloxActive ? "on" : "off")}";
+            CheckSessionButton.Enabled = LauncherToken != null ? !LauncherToken.IsCancellationRequested : !checkingSessions && selected > 0 && JoinServer.Enabled;
+            Remove.Enabled = selected > 0;
+            OpenBrowser.Enabled = selected > 0 && !openingBrowser;
+        }
+
+        private async void CheckSessionButton_Click(object sender, EventArgs e)
+        {
+            if (LauncherToken != null)
+            {
+                CancelLaunching();
+                CheckSessionButton.Text = "Cancelling...";
+                UpdateAccountStatus();
+                return;
+            }
+
+            var accounts = AccountsView.SelectedObjects.Cast<Account>().ToList();
+            if (checkingSessions || accounts.Count == 0) return;
+            checkingSessions = true;
+            UpdateAccountStatus();
+            var failed = new List<string>();
+            try
+            {
+                for (int i = 0; i < accounts.Count; i++)
+                {
+                    if (IsDisposed || Disposing) return;
+                    CheckSessionButton.Text = $"Checking {i + 1} of {accounts.Count}...";
+                    try { await accounts[i].ConfirmSessionAsync(); }
+                    catch (Exception ex)
+                    {
+                        failed.Add(HideUsernamesCheckbox.Checked ? $"Entry {i + 1}" : accounts[i].Username);
+                        Program.Logger.Warn($"[CheckSession] {ex.GetType().Name}");
+                    }
+                }
+                if (IsDisposed) return;
+                string message = $"{accounts.Count - failed.Count} of {accounts.Count} sessions verified.";
+                if (failed.Count > 0) message += $"\n\nCould not verify:\n{string.Join("\n", failed)}";
+                Utilities.ShowMessage(message, "Check Sessions");
+            }
+            finally
+            {
+                checkingSessions = false;
+                if (!IsDisposed)
+                {
+                    CheckSessionButton.Text = "Check Sessions";
+                    UpdateAccountStatus();
+                }
+            }
+        }
+
         private void AccountsView_SelectedIndexChanged(object sender, EventArgs e)
         {
+            UpdateAccountStatus();
             if (AccountsView.SelectedItems.Count != 1)
             {
                 SelectedAccount = null;
@@ -1413,7 +1530,12 @@ namespace RBX_Alt_Manager
 
             bool VIPServer = JobID.TextLength > 4 && JobID.Text.Substring(0, 4) == "VIP:";
 
-            if (!long.TryParse(PlaceID.Text, out long PlaceId)) return;
+            if (!long.TryParse(PlaceID.Text, out long PlaceId) || PlaceId <= 0)
+            {
+                Utilities.ShowMessage("Enter a valid Roblox place ID.", "Join Game");
+                PlaceID.Focus();
+                return;
+            }
 
             if (!PlaceTimer.Enabled)
                 _ = Task.Run(() => AddRecentGame(new Game(PlaceId)));
@@ -1433,10 +1555,17 @@ namespace RBX_Alt_Manager
                 Utilities.ShowMessage("Select an account first.", title);
                 return;
             }
+            if (accounts.Count > 1 && !MultiRobloxActive)
+            {
+                Utilities.ShowMessage("Enable Multi Roblox in Settings before launching multiple accounts.", title);
+                return;
+            }
 
             var button = followUser ? Follow : JoinServer;
             string label = button.Text;
+            if (checkingSessions || !JoinServer.Enabled) return;
             Follow.Enabled = JoinServer.Enabled = false;
+            CheckSessionButton.Enabled = false;
             try
             {
                 if (followUser)
@@ -1477,6 +1606,8 @@ namespace RBX_Alt_Manager
                 if (accounts.Count > 1)
                 {
                     LauncherToken = new CancellationTokenSource();
+                    CheckSessionButton.Text = "Cancel Launch";
+                    UpdateAccountStatus();
                     await LaunchAccounts(accounts, target, jobId, followUser, vipServer);
                 }
                 else
@@ -1492,10 +1623,14 @@ namespace RBX_Alt_Manager
             }
             finally
             {
+                LauncherToken?.Dispose();
+                LauncherToken = null;
                 if (!IsDisposed)
                 {
                     button.Text = label;
                     Follow.Enabled = JoinServer.Enabled = true;
+                    CheckSessionButton.Text = "Check Sessions";
+                    UpdateAccountStatus();
                 }
             }
         }
@@ -1569,6 +1704,8 @@ namespace RBX_Alt_Manager
                 return;
             }
 
+            CancelLaunching();
+            ReleaseMultiRoblox();
             AltManagerWS?.Stop();
 
             if (PlaceID == null || string.IsNullOrEmpty(PlaceID.Text)) return;
@@ -1697,20 +1834,22 @@ namespace RBX_Alt_Manager
 
         private async void PlaceTimer_Tick(object sender, EventArgs e)
         {
-            if (EconClient == null) return;
-
             PlaceTimer.Stop();
+            string placeId = PlaceID.Text;
+            if (EconClient == null || !long.TryParse(placeId, out long id) || id <= 0)
+            {
+                CurrentPlace.Text = "Current Place";
+                return;
+            }
 
-            RestRequest request = new RestRequest($"v2/assets/{PlaceID.Text}/details", Method.Get);
+            RestRequest request = new RestRequest($"v2/assets/{id}/details", Method.Get);
             request.AddHeader("Accept", "application/json");
             RestResponse response = await EconClient.ExecuteAsync(request);
 
-            if (response.IsSuccessful && response.StatusCode == HttpStatusCode.OK && response.Content.StartsWith("{") && response.Content.EndsWith("}"))
-            {
-                ProductInfo placeInfo = JsonConvert.DeserializeObject<ProductInfo>(response.Content);
-
-                Utilities.InvokeIfRequired(this, () => CurrentPlace.Text = placeInfo.Name);
-            }
+            if (IsDisposed || PlaceID.Text != placeId) return;
+            CurrentPlace.Text = response.IsSuccessful && !string.IsNullOrWhiteSpace(response.Content) &&
+                response.Content.TryParseJson(out ProductInfo placeInfo) && !string.IsNullOrWhiteSpace(placeInfo?.Name)
+                ? placeInfo.Name : "Current Place";
         }
 
         private void moveToToolStripMenuItem_Click(object sender, EventArgs e)
@@ -1746,10 +1885,33 @@ namespace RBX_Alt_Manager
 
         private void JoinDiscord_Click(object sender, EventArgs e) => Process.Start("https://discord.gg/MsEH7smXY8");
 
-        private void OpenBrowser_Click(object sender, EventArgs e)
+        private bool openingBrowser;
+
+        private async void OpenBrowser_Click(object sender, EventArgs e)
         {
-            foreach (Account account in AccountsView.SelectedObjects)
-                new AccountBrowser(account);
+            if (openingBrowser) return;
+            var accounts = AccountsView.SelectedObjects.Cast<Account>().ToList();
+            if (accounts.Count == 0) return;
+            openingBrowser = true;
+            OpenBrowser.Text = "Opening...";
+            OpenBrowser.Enabled = false;
+            try
+            {
+                foreach (var account in accounts)
+                {
+                    if (IsDisposed || Disposing) return;
+                    await new AccountBrowser().OpenAccountBrowserSafeAsync(account, null, null, null);
+                }
+            }
+            finally
+            {
+                openingBrowser = false;
+                if (!IsDisposed)
+                {
+                    OpenBrowser.Text = "Open Browser";
+                    UpdateAccountStatus();
+                }
+            }
         }
 
         private void customURLToolStripMenuItem_Click(object sender, EventArgs e)
@@ -1982,28 +2144,21 @@ namespace RBX_Alt_Manager
                     if (!string.IsNullOrEmpty(account.GetField("SavedJobId"))) JobId = account.GetField("SavedJobId");
                 }
 
-                string result = await account.JoinServer(PlaceId, JobId, FollowUser, VIPServer);
+                bool waitForLaunch = AsyncJoin && account != Accounts.Last();
+                string result = await account.JoinServer(PlaceId, JobId, FollowUser, VIPServer, waitForLaunch: waitForLaunch ? Token.Token : default);
                 if (result != "Success") failures.Add($"{account.Username} - {result}");
 
-                if (AsyncJoin && result == "Success")
+                if (Token.IsCancellationRequested || account == Accounts.Last()) break;
+                if (Delay > 0 && (!AsyncJoin || result != "Success"))
                 {
-                    while (!LaunchNext && !Token.IsCancellationRequested)
-                        await Task.Delay(50);
+                    try { await Task.Delay(Delay * 1000, Token.Token); }
+                    catch (OperationCanceledException) { break; }
                 }
-                else if (!Token.IsCancellationRequested && account != Accounts.Last())
-                    await Task.Delay(Delay * 1000);
-
-                LaunchNext = false;
             }
 
-            LaunchNext = false;
-
-            Token.Cancel();
-            Token.Dispose();
             if (failures.Count > 0) Utilities.ShowMessage(string.Join("\n", failures), FollowUser ? "Follow" : "Join Game");
         }
 
-        public void NextAccount() => LaunchNext = true;
         public void CancelLaunching()
         {
             if (LauncherToken != null && !LauncherToken.IsCancellationRequested)

@@ -35,7 +35,7 @@ namespace RBX_Alt_Manager.Classes
             _ = OpenAccountBrowserSafeAsync(account, Url, Script, PostNavigation);
         }
 
-        private async Task OpenAccountBrowserSafeAsync(Account account, string url, string script, Func<CdpClient, Task> postNavigation)
+        internal async Task OpenAccountBrowserSafeAsync(Account account, string url, string script, Func<CdpClient, Task> postNavigation)
         {
             try
             {
@@ -43,7 +43,7 @@ namespace RBX_Alt_Manager.Classes
             }
             catch (Exception ex)
             {
-                Program.Logger.Error($"[AccountBrowser] Failed to open browser: {ex}");
+                Program.Logger.Error($"[AccountBrowser] Failed to open browser: {ex.GetType().Name}");
                 AccountManager.Instance?.InvokeIfRequired(() => Utilities.ShowMessage(ex.Message, "Open Browser", MessageBoxButtons.OK, MessageBoxIcon.Error));
             }
         }
@@ -51,7 +51,7 @@ namespace RBX_Alt_Manager.Classes
         private async Task OpenAccountBrowserAsync(Account account, string url, string script, Func<CdpClient, Task> postNavigation)
         {
             if (account == null || string.IsNullOrWhiteSpace(account.SecurityToken))
-                return;
+                throw new InvalidOperationException("Sign in again using Add Account before opening the browser.");
 
             await account.ConfirmSessionAsync().ConfigureAwait(false);
             string token = NormalizeSecurityToken(account.SecurityToken);
@@ -273,34 +273,26 @@ namespace RBX_Alt_Manager.Classes
 
         private async Task SignInAsync(string Username, string Password, string[] Arguments)
         {
-            bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
+            bool userPass = !string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password);
             string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
             string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
-            string profile = Path.Combine(ChromiumInstaller.ProfilesDir, persistent ? "_login" : $"_login_{Guid.NewGuid():N}");
+            string profile = Path.Combine(ChromiumInstaller.ProfilesDir, $"_login_{Guid.NewGuid():N}");
 
-            BrowserConfig config = LoadBrowserConfig();
-            List<string> loginArguments = Arguments?.ToList() ?? new List<string>();
-            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, false, loginArguments.ToArray(), config).ConfigureAwait(false);
+            BrowserConfig config = userPass ? LoadBrowserConfig() : null;
+            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, false, Arguments, config).ConfigureAwait(false);
 
             if (!port.HasValue)
             {
                 KillProcess(browserProcess);
-                if (!persistent) WipeDirectory(profile);
+                WipeDirectory(profile);
                 throw new Exception(CdpClient.BrowserDidNotOpenMessage);
             }
-
             try
             {
                 using CdpClient cdp = await CdpClient.ConnectAsync(port.Value).ConfigureAwait(false);
                 long sinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1000;
 
-                await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
-
-                if (persistent)
-                {
-                    await cdp.DeleteRoblosecurityAsync(".roblox.com").ConfigureAwait(false);
-                    await cdp.DeleteRoblosecurityAsync("www.roblox.com").ConfigureAwait(false);
-                }
+                if (userPass) await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
 
                 if (config?.PreNavigateActions != null)
                 {
@@ -320,7 +312,6 @@ namespace RBX_Alt_Manager.Classes
                         await cdp.EvalAsync(preScript).ConfigureAwait(false);
                 }
 
-                bool userPass = !string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password);
                 bool formReady = await OpenLoginPageAsync(cdp, browserProcess, userPass).ConfigureAwait(false);
                 if (userPass && formReady)
                 {
@@ -344,14 +335,14 @@ namespace RBX_Alt_Manager.Classes
                 bool verificationFailed = false;
                 (long Id, string Name)? loginUser = null;
 
-                for (int tick = 0; tick < LoginPollTicks; tick++)
+                for (int tick = 0; !userPass || tick < LoginPollTicks; tick++)
                 {
                     if (browserProcess.HasExited)
                         break;
 
                     try
                     {
-                        capturedCookie = await cdp.GetRoblosecurityAsync().ConfigureAwait(false);
+                        capturedCookie = await cdp.ReadLoginCookieAsync().ConfigureAwait(false);
 
                         if (!string.IsNullOrEmpty(capturedCookie))
                         {
@@ -361,9 +352,9 @@ namespace RBX_Alt_Manager.Classes
                             verificationFailed = status == -2;
                             if (status > 0)
                             {
-                                loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
+                                if (userPass) loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
                                 await Task.Delay(LoginPollMs).ConfigureAwait(false);
-                                if (await cdp.GetRoblosecurityAsync().ConfigureAwait(false) == capturedCookie &&
+                                if (await cdp.ReadLoginCookieAsync().ConfigureAwait(false) == capturedCookie &&
                                     await cdp.LoginPageStatusAsync(checkHandoff: true).ConfigureAwait(false) > 0)
                                     break;
                             }
@@ -376,7 +367,7 @@ namespace RBX_Alt_Manager.Classes
                         break;
                     }
                     catch (LoginPageException) { throw; }
-                    catch { capturedCookie = null; }
+                    catch (OperationCanceledException) { throw new LoginPageException("Chromium stopped responding. Close the window and try again."); }
 
                     if (tick % 4 == 0)
                     {
@@ -386,10 +377,13 @@ namespace RBX_Alt_Manager.Classes
                         CheckLoginStatus(status);
                     }
 
-                    string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
-                    if (!string.IsNullOrEmpty(fieldPass)) typedPassword = fieldPass;
+                    if (userPass)
+                    {
+                        string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
+                        if (!string.IsNullOrEmpty(fieldPass)) typedPassword = fieldPass;
+                    }
 
-                    await Task.Delay(LoginPollMs).ConfigureAwait(false);
+                    await Task.Delay(400).ConfigureAwait(false);
                 }
 
                 await cdp.CloseBrowserAsync().ConfigureAwait(false);
@@ -405,14 +399,12 @@ namespace RBX_Alt_Manager.Classes
                 }
 
                 var account = await Account.FromVerifiedSessionAsync(capturedCookie).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(account.Username))
-                    throw new InvalidOperationException("Roblox did not confirm the account name.");
 
                 ValidateLoginIdentity(account, loginUser?.Id, userPass ? Username : null);
 
                 string passwordToSave = string.Empty;
                 if (loginUser.HasValue && AccountManager.General.Get<bool>("SavePasswords"))
-                    passwordToSave = typedPassword;
+                    passwordToSave = typedPassword ?? (formReady ? Password : string.Empty);
 
                 AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(account, passwordToSave));
             }
@@ -421,8 +413,7 @@ namespace RBX_Alt_Manager.Classes
                 DisposeProxy();
                 KillProcess(browserProcess);
 
-                if (!persistent)
-                    WipeDirectory(profile);
+                WipeDirectory(profile);
             }
         }
 
@@ -493,8 +484,11 @@ namespace RBX_Alt_Manager.Classes
         {
             ScreenGrid = new Dictionary<int, Vector2>();
 
-            for (int x = 0; x < SystemInformation.VirtualScreen.Width; x += (int)Size.X)
-                for (int y = 0; y < SystemInformation.VirtualScreen.Height - (Size.Y / 2); y += (int)Size.Y)
+            var bounds = Screen.FromPoint(Cursor.Position).WorkingArea;
+            int width = Math.Min((int)Size.X, bounds.Width);
+            int height = Math.Min((int)Size.Y, bounds.Height);
+            for (int x = bounds.Left; x <= bounds.Right - width; x += width)
+                for (int y = bounds.Top; y <= bounds.Bottom - height; y += height)
                     ScreenGrid.Add(ScreenGrid.Count, new Vector2(x, y));
         }
 
@@ -850,14 +844,14 @@ namespace RBX_Alt_Manager.Classes
             try { Directory.Delete(dir, true); } catch { }
         }
 
-        private static string NormalizeSecurityToken(string raw)
+        internal static string NormalizeSecurityToken(string raw)
         {
             if (string.IsNullOrWhiteSpace(raw))
                 return string.Empty;
 
             string trimmed = raw.Trim();
 
-            if (trimmed.StartsWith(".ROBLOSECURITY=", StringComparison.Ordinal))
+            if (trimmed.StartsWith(".ROBLOSECURITY=", StringComparison.OrdinalIgnoreCase))
                 trimmed = trimmed.Substring(".ROBLOSECURITY=".Length);
 
             int semicolon = trimmed.IndexOf(';');

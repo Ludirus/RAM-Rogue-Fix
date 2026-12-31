@@ -1,10 +1,10 @@
 ﻿using System;
+using RBX_Alt_Manager.Classes;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -25,18 +25,25 @@ namespace Auto_Update
         private string FileName = "Update.zip";
         private readonly string UpdatePath = Path.Combine(Environment.CurrentDirectory, "Update");
         private long TotalDownloadSize = 0;
+        private UpdateRelease release;
         private delegate void SafeCallDelegateSetProgress(int Progress);
         private delegate void SafeCallDelegateSetStatus(string Text);
 
         private async void AutoUpdater_Load(object sender, EventArgs e)
         {
-            DirectoryInfo UpdateDir = new DirectoryInfo(UpdatePath);
-
-            if (UpdateDir.Exists) UpdateDir.RecursiveDelete();
-
-            FileName = Path.Combine(Directory.GetCurrentDirectory(), FileName);
-
-            await Download();
+            try
+            {
+                DirectoryInfo UpdateDir = new DirectoryInfo(UpdatePath);
+                if (UpdateDir.Exists) UpdateDir.RecursiveDelete();
+                FileName = Path.Combine(Directory.GetCurrentDirectory(), FileName);
+                await Download();
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Error");
+                Utilities.ShowMessage(this, $"Update failed. {ex.Message}", "Auto Updater", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Close();
+            }
         }
 
         private void SetStatus(string Text)
@@ -78,38 +85,23 @@ namespace Auto_Update
             await Task.Run(Extract);
 #else
             using var client = new HttpClient() { Timeout = TimeSpan.FromMinutes(20) };
-            client.DefaultRequestHeaders.Add("User-Agent", "Rogue-Account-Manager");
-            string Releases = await client.GetStringAsync("https://api.github.com/repos/Ludirus/RAM-Rogue-Fix/releases/latest");
-            Match match = Regex.Match(Releases, @"""browser_download_url"":\s*""([^""]+\.zip)""");
+            release = await UpdateRelease.GetLatestAsync(client);
+            if (release == null) throw new InvalidDataException("No newer compatible build is available.");
 
-            if (!match.Success)
-                match = Regex.Match(Releases, @"""browser_download_url"":\s*""?([^""]+)");
+            TotalDownloadSize = release.Size;
+            Progress<float> progress = new Progress<float>(progressChanged);
+            using (var file = new FileStream(FileName, FileMode.Create, FileAccess.Write, FileShare.None))
+                await client.DownloadAsync(release.DownloadUrl, file, progress);
 
-            if (match.Success && match.Groups.Count >= 2)
-            {
-                if (match.Groups[1].Value.Contains(".rar"))
-                {
-                    Environment.Exit(247);
-                    return;
-                }
-
-                string DownloadUrl = match.Groups[1].Value;
-
-                TotalDownloadSize = (await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, DownloadUrl))).Content.Headers.ContentLength.Value;
-
-                Progress<float> progress = new Progress<float>(progressChanged);
-
-                using (var file = new FileStream(FileName, FileMode.Create, FileAccess.Write, FileShare.None))
-                    await client.DownloadAsync(DownloadUrl, file, progress);
-
-                await Task.Run(Extract);
-            }
+            await Task.Run(Extract);
 #endif
         }
 
         private void Extract()
         {
-            bool ErorrOccured = false;
+            using (var archive = ZipFile.OpenRead(FileName))
+                archive.ExtractToDirectory(UpdatePath);
+            release?.Verify(Path.Combine(UpdatePath, "Rogue Account Manager.exe"));
 
             try
             {
@@ -125,76 +117,47 @@ namespace Auto_Update
 
             FileInfo Current = new FileInfo(Application.ExecutablePath);
 
-#if !DEBUG
-            try
-#endif
-            {
-                using ZipArchive archive = ZipFile.OpenRead(FileName);
-                archive.ExtractToDirectory(UpdatePath);
-                bool OldExecutableExists = File.Exists(Path.Combine(Environment.CurrentDirectory, "RBX Alt Manager.exe"));
+            bool OldExecutableExists = File.Exists(Path.Combine(Environment.CurrentDirectory, "RBX Alt Manager.exe"));
 
-                foreach (string s in Directory.GetFiles(UpdatePath))
-                {
-                    string FN = Path.Combine(Environment.CurrentDirectory, Path.GetFileName(s));
+            foreach (string s in Directory.GetFiles(UpdatePath))
+            {
+                string FN = Path.Combine(Environment.CurrentDirectory, Path.GetFileName(s));
 
 #if DEBUG
-                    if (FN == Application.ExecutablePath) FN = Path.Combine(Environment.CurrentDirectory, "Test.exe");
+                if (FN == Application.ExecutablePath) FN = Path.Combine(Environment.CurrentDirectory, "Test.exe");
 #endif
 
-                    if (File.Exists(Path.Combine(Environment.CurrentDirectory, FN)))
-                        File.Delete(Path.Combine(Environment.CurrentDirectory, FN));
-                }
-
-                foreach (string s in Directory.GetDirectories(UpdatePath))
-                {
-                    DirectoryInfo dir = new DirectoryInfo(Path.Combine(Environment.CurrentDirectory, Path.GetFileName(s)));
-
-                    if (dir.Exists)
-                        dir.RecursiveDelete();
-                }
-
-                DirectoryInfo UpdateDir = new DirectoryInfo(UpdatePath);
-
-                foreach (FileInfo file in UpdateDir.GetFiles())
-                    if (file.Name != Current.Name)
-                        if (file.Name != "RBX Alt Manager.exe" || (file.Name == "RBX Alt Manager.exe" && OldExecutableExists)) // allows old shortcuts to keep working
-                            file.MoveTo(Path.Combine(Environment.CurrentDirectory, file.Name));
-
-                foreach (DirectoryInfo dir in UpdateDir.GetDirectories())
-                {
-                    dir.MoveTo(Path.Combine(Environment.CurrentDirectory, dir.Name));
-
-                    foreach (FileInfo file in dir.GetFiles()) // remove old files from main directory
-                    {
-                        if (File.Exists(Path.Combine(Environment.CurrentDirectory, file.Name)))
-                            File.Delete(Path.Combine(Environment.CurrentDirectory, file.Name));
-                    }
-                }
-
-                UpdateDir.RecursiveDelete();
+                if (File.Exists(Path.Combine(Environment.CurrentDirectory, FN)))
+                    File.Delete(Path.Combine(Environment.CurrentDirectory, FN));
             }
-#if !DEBUG
-            catch (Exception x)
+
+            foreach (string s in Directory.GetDirectories(UpdatePath))
             {
-                ErorrOccured = true;
-                SetStatus("Error");
-                Invoke(new Action(() =>
-                {
-                    var Result = Utilities.ShowMessage(this, $"Something went wrong! \n{x.Message}\n{x.StackTrace}", "Auto Updater", MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
+                DirectoryInfo dir = new DirectoryInfo(Path.Combine(Environment.CurrentDirectory, Path.GetFileName(s)));
 
-                    if (Result == DialogResult.Retry)
-                    {
-                        Application.Restart();
-                        Environment.Exit(0);
-                    }
-                    else
-                        Environment.Exit(0);
-                }));
+                if (dir.Exists)
+                    dir.RecursiveDelete();
             }
-#endif
 
-            if (ErorrOccured)
-                return;
+            DirectoryInfo UpdateDir = new DirectoryInfo(UpdatePath);
+
+            foreach (FileInfo file in UpdateDir.GetFiles())
+                if (file.Name != Current.Name)
+                    if (file.Name != "RBX Alt Manager.exe" || (file.Name == "RBX Alt Manager.exe" && OldExecutableExists)) // allows old shortcuts to keep working
+                        file.MoveTo(Path.Combine(Environment.CurrentDirectory, file.Name));
+
+            foreach (DirectoryInfo dir in UpdateDir.GetDirectories())
+            {
+                dir.MoveTo(Path.Combine(Environment.CurrentDirectory, dir.Name));
+
+                foreach (FileInfo file in dir.GetFiles()) // remove old files from main directory
+                {
+                    if (File.Exists(Path.Combine(Environment.CurrentDirectory, file.Name)))
+                        File.Delete(Path.Combine(Environment.CurrentDirectory, file.Name));
+                }
+            }
+
+            UpdateDir.RecursiveDelete();
 
             SetStatus("Done!");
 

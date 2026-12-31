@@ -35,7 +35,6 @@ namespace RBX_Alt_Manager
             this.LabelJobID = new System.Windows.Forms.Label();
             this.AddAccountsStrip = new System.Windows.Forms.ContextMenuStrip(this.components);
             this.manualToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.quickLoginAddToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.bulkUserPassToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.byCookieToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.customURLJSToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -74,6 +73,8 @@ namespace RBX_Alt_Manager
             this.BrowserButton = new System.Windows.Forms.Button();
             this.ArgumentsB = new System.Windows.Forms.Button();
             this.CurrentPlace = new System.Windows.Forms.Label();
+            this.AccountStatusLabel = new System.Windows.Forms.Label();
+            this.CheckSessionButton = new System.Windows.Forms.Button();
             this.LabelPlaceID = new System.Windows.Forms.Label();
             this.PlaceTimer = new System.Windows.Forms.Timer(this.components);
             this.JoinDiscord = new System.Windows.Forms.Button();
@@ -146,7 +147,6 @@ namespace RBX_Alt_Manager
             //
             this.AddAccountsStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.manualToolStripMenuItem,
-            this.quickLoginAddToolStripMenuItem,
             this.bulkUserPassToolStripMenuItem,
             this.byCookieToolStripMenuItem,
             this.customURLJSToolStripMenuItem});
@@ -158,15 +158,8 @@ namespace RBX_Alt_Manager
             //
             this.manualToolStripMenuItem.Name = "manualToolStripMenuItem";
             this.manualToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.manualToolStripMenuItem.Text = "Manual Login";
+            this.manualToolStripMenuItem.Text = "Sign in with Roblox";
             this.manualToolStripMenuItem.Click += new System.EventHandler(this.manualToolStripMenuItem_Click);
-            //
-            // quickLoginAddToolStripMenuItem
-            //
-            this.quickLoginAddToolStripMenuItem.Name = "quickLoginAddToolStripMenuItem";
-            this.quickLoginAddToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.quickLoginAddToolStripMenuItem.Text = "Quick Login";
-            this.quickLoginAddToolStripMenuItem.Click += new System.EventHandler(this.quickLoginAddToolStripMenuItem_Click);
             //
             // bulkUserPassToolStripMenuItem
             //
@@ -180,7 +173,7 @@ namespace RBX_Alt_Manager
             //
             this.byCookieToolStripMenuItem.Name = "byCookieToolStripMenuItem";
             this.byCookieToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.byCookieToolStripMenuItem.Text = "Legacy Bulk Import (CBP)";
+            this.byCookieToolStripMenuItem.Text = "Import Cookies";
             this.byCookieToolStripMenuItem.Click += new System.EventHandler(this.byCookieToolStripMenuItem_Click);
             // 
             // customURLJSToolStripMenuItem
@@ -496,10 +489,10 @@ namespace RBX_Alt_Manager
             // CurrentPlace
             // 
             this.CurrentPlace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.CurrentPlace.AutoSize = true;
+            this.CurrentPlace.AutoEllipsis = true;
             this.CurrentPlace.Location = new System.Drawing.Point(504, 12);
             this.CurrentPlace.Name = "CurrentPlace";
-            this.CurrentPlace.Size = new System.Drawing.Size(71, 13);
+            this.CurrentPlace.Size = new System.Drawing.Size(178, 15);
             this.CurrentPlace.TabIndex = 1000;
             this.CurrentPlace.Text = "Current Place";
             // 
@@ -1068,7 +1061,23 @@ namespace RBX_Alt_Manager
             this.AllowDrop = true;
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(784, 301);
+            this.AccountStatusLabel.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            this.AccountStatusLabel.Location = new System.Drawing.Point(13, 303);
+            this.AccountStatusLabel.Name = "AccountStatusLabel";
+            this.AccountStatusLabel.Size = new System.Drawing.Size(485, 23);
+            this.AccountStatusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            this.AccountStatusLabel.AutoEllipsis = true;
+            this.CheckSessionButton.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
+            this.CheckSessionButton.Location = new System.Drawing.Point(504, 303);
+            this.CheckSessionButton.Name = "CheckSessionButton";
+            this.CheckSessionButton.Size = new System.Drawing.Size(268, 25);
+            this.CheckSessionButton.TabIndex = 21;
+            this.CheckSessionButton.Text = "Check Sessions";
+            this.CheckSessionButton.Enabled = false;
+            this.CheckSessionButton.Click += new System.EventHandler(this.CheckSessionButton_Click);
+            this.ClientSize = new System.Drawing.Size(784, 340);
+            this.Controls.Add(this.AccountStatusLabel);
+            this.Controls.Add(this.CheckSessionButton);
             this.Controls.Add(this.Remove);
             this.Controls.Add(this.Add);
             this.Controls.Add(this.DLChromiumLabel);
@@ -1104,7 +1113,7 @@ namespace RBX_Alt_Manager
             this.HelpButton = true;
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.MaximizeBox = false;
-            this.MinimumSize = new System.Drawing.Size(800, 340);
+            this.MinimumSize = new System.Drawing.Size(800, 379);
             this.Name = "AccountManager";
             this.Text = "Rogue Account Manager";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.AccountManager_FormClosing);
@@ -1155,6 +1164,8 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.Button BrowserButton;
         private System.Windows.Forms.Button ArgumentsB;
         private System.Windows.Forms.Label CurrentPlace;
+        private System.Windows.Forms.Label AccountStatusLabel;
+        private System.Windows.Forms.Button CheckSessionButton;
         private System.Windows.Forms.Label LabelPlaceID;
         private System.Windows.Forms.Timer PlaceTimer;
         private System.Windows.Forms.ToolStripMenuItem moveGroupUpToolStripMenuItem;
@@ -1190,7 +1201,6 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.ToolStripMenuItem ShowDetailsToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip AddAccountsStrip;
         private System.Windows.Forms.ToolStripMenuItem manualToolStripMenuItem;
-        private System.Windows.Forms.ToolStripMenuItem quickLoginAddToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem bulkUserPassToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem byCookieToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip OpenBrowserStrip;

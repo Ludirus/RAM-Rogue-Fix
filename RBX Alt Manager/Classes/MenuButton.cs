@@ -12,19 +12,25 @@ namespace RBX_Alt_Manager.Classes
         [DefaultValue(false)]
         public bool ShowMenuUnderCursor { get; set; }
 
+        private int MenuWidth => (int)(18 * Program.Scale);
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (Menu != null && (e.KeyCode == Keys.F4 || (e.Alt && e.KeyCode == Keys.Down)))
+            {
+                e.SuppressKeyPress = true;
+                Menu.Show(this, new Point(0, Height - 1));
+                return;
+            }
+
+            base.OnKeyDown(e);
+        }
+
         protected override void OnMouseDown(MouseEventArgs mevent)
         {
-            if (Menu != null && mevent.Button == MouseButtons.Left && mevent.X > ClientRectangle.Width - Padding.Right - (15 * Program.Scale))
+            if (Menu != null && mevent.Button == MouseButtons.Left && mevent.X >= ClientSize.Width - Padding.Right - MenuWidth)
             {
-                Point menuLocation;
-
-                if (ShowMenuUnderCursor)
-                    menuLocation = mevent.Location;
-                else
-                    menuLocation = new Point(0, Height - 1);
-
-                Menu.Show(this, menuLocation);
-
+                Menu.Show(this, ShowMenuUnderCursor ? mevent.Location : new Point(0, Height - 1));
                 return;
             }
 
@@ -41,6 +47,9 @@ namespace RBX_Alt_Manager.Classes
                 int arrowY = (ClientRectangle.Height / 2) - (int)(1 * Program.Scale);
 
                 Color color = Enabled ? ForeColor : SystemColors.ControlDark;
+                int divider = ClientSize.Width - Padding.Right - MenuWidth;
+                using (var pen = new Pen(Color.FromArgb(65, color)))
+                    pevent.Graphics.DrawLine(pen, divider, 5, divider, Height - 6);
 
                 using (Brush brush = new SolidBrush(color))
                 {

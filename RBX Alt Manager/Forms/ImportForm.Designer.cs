@@ -51,7 +51,7 @@
             this.label1.Name = "label1";
             this.label1.Size = new System.Drawing.Size(306, 13);
             this.label1.TabIndex = 1;
-            this.label1.Text = "Import Accounts by ROBLOSECURITY, separated by new lines";
+            this.label1.Text = "Paste .ROBLOSECURITY cookies separated by new lines or commas.";
             // 
             // ImportButton
             // 
@@ -74,7 +74,7 @@
             this.Controls.Add(this.Accounts);
             this.Name = "ImportForm";
             this.ShowIcon = false;
-            this.Text = "ImportForm";
+            this.Text = "Import Cookies";
             this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.ImportForm_FormClosing);
             this.ResumeLayout(false);
             this.PerformLayout();

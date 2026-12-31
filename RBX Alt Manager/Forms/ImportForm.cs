@@ -1,6 +1,7 @@
 ﻿using RBX_Alt_Manager.Forms;
 using System;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace RBX_Alt_Manager
@@ -70,20 +71,42 @@ namespace RBX_Alt_Manager
             Hide();
         }
 
-        private void ImportButton_Click(object sender, EventArgs e)
+        private async void ImportButton_Click(object sender, EventArgs e)
         {
-            string[] List = Accounts.Text.Split('\n');
+            var entries = Accounts.Text.Split(new[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
+            if (entries.Length == 0) return;
 
-            Accounts.Text = string.Empty;
-
-            foreach (string Token in List)
+            ImportButton.Enabled = false;
+            Accounts.ReadOnly = true;
+            Accounts.Clear();
+            try
             {
-                Account NewAccount = AccountManager.AddAccount(Token);
-
-                if (NewAccount != null)
-                    Accounts.Text += $"Added {NewAccount.Username}";
-                else
-                    Accounts.Text += $"Failed to add {Token}";
+                for (int i = 0; i < entries.Length; i++)
+                {
+                    if (IsDisposed || !Visible) return;
+                    try
+                    {
+                        var account = await Account.FromVerifiedSessionAsync(entries[i]);
+                        if (IsDisposed || !Visible) return;
+                        AccountManager.AddAccount(account, string.Empty);
+                        Accounts.AppendText($"Entry {i + 1}: Added {account.Username}\r\n");
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.Logger.Warn($"[Import] Entry {i + 1}: {ex.GetType().Name}");
+                        if (IsDisposed || !Visible) return;
+                        Accounts.AppendText($"Entry {i + 1}: Could not verify this session.\r\n");
+                    }
+                }
+            }
+            finally
+            {
+                if (!IsDisposed)
+                {
+                    ImportButton.Enabled = true;
+                    Accounts.ReadOnly = false;
+                }
             }
         }
     }

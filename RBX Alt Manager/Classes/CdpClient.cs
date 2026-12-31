@@ -266,6 +266,12 @@ namespace RBX_Alt_Manager.Classes
                 throw new InvalidOperationException("Chromium could not restore this session.");
         }
 
+        public async Task<string> ReadLoginCookieAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            return await GetRoblosecurityAsync(timeout.Token).ConfigureAwait(false);
+        }
+
         public async Task<string> GetRoblosecurityAsync(CancellationToken cancellationToken = default)
         {
             JToken result = await SendAsync("Network.getCookies", new { urls = new[] { "https://www.roblox.com/" } }, cancellationToken).ConfigureAwait(false);
