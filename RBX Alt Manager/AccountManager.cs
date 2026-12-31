@@ -1324,40 +1324,61 @@ namespace RBX_Alt_Manager
                 .Where(line => line.Contains(':'))
                 .ToList();
 
-            if (ComboList.Count == 0) return;
-
             var Size = new System.Numerics.Vector2(455, 485);
             AccountBrowser.CreateGrid(Size);
 
-            bulkUserPassToolStripMenuItem.Enabled = false;
-
-            try
+            for (int i = 0; i < ComboList.Count; i++)
             {
-                for (int i = 0; i < ComboList.Count; i++)
+                string Combo = ComboList[i];
+                int separator = Combo.IndexOf(':');
+                string user = Combo.Substring(0, separator).Trim();
+                string pass = Combo.Substring(separator + 1);
+
+                if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass)) continue;
+
+                try
                 {
-                    if (i > 0) await Task.Delay(8000);
-
-                    string Combo = ComboList[i];
-                    int sep = Combo.IndexOf(':');
-                    string user = Combo.Substring(0, sep).Trim();
-                    string pass = Combo.Substring(sep + 1);
-
-                    if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass)) continue;
-
-                    try
-                    {
-                        await new AccountBrowser() { Index = i, Size = Size }.Login(user, pass);
-                    }
-                    catch (Exception ex)
-                    {
-                        Program.Logger.Error($"[bulkUserPass] Failed to login {user}: {ex}");
-                        MessageBox.Show($"Failed to login {user}:\n{ex.Message}", "Import by User:Pass", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
+                    await new AccountBrowser() { Index = i, Size = Size }.Login(user, pass);
+                }
+                catch (Exception ex)
+                {
+                    Program.Logger.Error($"[bulkUserPass] Failed to login {user}: {ex}");
+                    MessageBox.Show($"Failed to login {user}:\n{ex.Message}", "Import by User:Pass", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
-            finally
+        }
+
+        private async void legacyUserPassToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            string Combos = ShowDialog("Separate the accounts with new lines\nMust be in user:pass form", "Legacy User:Pass", big: true);
+
+            if (Combos == "/UC") return;
+
+            foreach (string line in Combos.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                bulkUserPassToolStripMenuItem.Enabled = true;
+                string Combo = line.Trim();
+                int separator = Combo.IndexOf(':');
+
+                if (separator <= 0 || separator == Combo.Length - 1) continue;
+
+                await new AccountBrowser().Login(Combo.Substring(0, separator), Combo.Substring(separator + 1), usePlaywright: false);
+            }
+        }
+
+        private async void legacyUserLoginToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            string Combos = ShowDialog("Separate the accounts with new lines\nMust be in user:login form", "Legacy User:Login (CBP)", big: true);
+
+            if (Combos == "/UC") return;
+
+            foreach (string line in Combos.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string Combo = line.Trim();
+                int separator = Combo.IndexOf(':');
+
+                if (separator <= 0 || separator == Combo.Length - 1) continue;
+
+                await new AccountBrowser().Login(Combo.Substring(0, separator), Combo.Substring(separator + 1), usePlaywright: false);
             }
         }
 

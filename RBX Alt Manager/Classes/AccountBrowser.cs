@@ -266,9 +266,9 @@ namespace RBX_Alt_Manager.Classes
             }
         }
 
-        public async Task Login(string Username = "", string Password = "", string[] Arguments = null)
+        public async Task Login(string Username = "", string Password = "", string[] Arguments = null, bool usePlaywright = true)
         {
-            if (PlaywrightFirefoxLoginEnabled())
+            if (usePlaywright && PlaywrightFirefoxLoginEnabled())
             {
                 await PlaywrightFirefoxLogin.RunAsync(Username, Password, AccountManager.Login?.Get<bool>("PersistentProfile") ?? false).ConfigureAwait(false);
                 return;

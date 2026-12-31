@@ -9,7 +9,6 @@ namespace RBX_Alt_Manager.Classes
 {
     internal static class PlaywrightFirefoxBrowser
     {
-        private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0";
         private static readonly List<IPlaywright> Sessions = new List<IPlaywright>();
 
         public static async Task OpenAsync(Account account, string url, string script)
@@ -23,7 +22,6 @@ namespace RBX_Alt_Manager.Classes
             IBrowserContext context = await playwright.Firefox.LaunchPersistentContextAsync(profile, new BrowserTypeLaunchPersistentContextOptions
             {
                 Headless = false,
-                UserAgent = UserAgent,
                 Locale = "en-US",
                 ViewportSize = null,
                 Args = new[] { "--no-remote", "--new-instance" }

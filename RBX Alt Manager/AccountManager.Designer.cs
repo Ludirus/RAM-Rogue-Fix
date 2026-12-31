@@ -37,6 +37,8 @@ namespace RBX_Alt_Manager
             this.manualToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.quickLoginAddToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.bulkUserPassToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.legacyUserPassToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.legacyUserLoginToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.byCookieToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.customURLJSToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.Remove = new System.Windows.Forms.Button();
@@ -130,9 +132,9 @@ namespace RBX_Alt_Manager
             this.PasswordSelectionPanel.SuspendLayout();
             this.EncryptionSelectionPanel.SuspendLayout();
             this.SuspendLayout();
-            // 
+            //
             // LabelJobID
-            // 
+            //
             this.LabelJobID.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.LabelJobID.AutoSize = true;
             this.LabelJobID.Location = new System.Drawing.Point(600, 27);
@@ -141,44 +143,64 @@ namespace RBX_Alt_Manager
             this.LabelJobID.TabIndex = 1000;
             this.LabelJobID.Text = "Job ID";
             this.SaveTooltip.SetToolTip(this.LabelJobID, "Job ID is a unique ID assigned to every roblox server.");
-            // 
+            //
             // AddAccountsStrip
-            // 
+            //
             this.AddAccountsStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.manualToolStripMenuItem,
             this.quickLoginAddToolStripMenuItem,
             this.bulkUserPassToolStripMenuItem,
+            this.legacyUserPassToolStripMenuItem,
+            this.legacyUserLoginToolStripMenuItem,
             this.byCookieToolStripMenuItem,
             this.customURLJSToolStripMenuItem});
             this.AddAccountsStrip.Name = "AddAccountsStrip";
-            this.AddAccountsStrip.Size = new System.Drawing.Size(173, 114);
-            // 
+            this.AddAccountsStrip.ShowItemToolTips = true;
+            this.AddAccountsStrip.Size = new System.Drawing.Size(190, 158);
+            //
             // manualToolStripMenuItem
-            // 
+            //
             this.manualToolStripMenuItem.Name = "manualToolStripMenuItem";
             this.manualToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
             this.manualToolStripMenuItem.Text = "Manual Login";
             this.manualToolStripMenuItem.Click += new System.EventHandler(this.manualToolStripMenuItem_Click);
-            // 
+            //
             // quickLoginAddToolStripMenuItem
-            // 
+            //
             this.quickLoginAddToolStripMenuItem.Name = "quickLoginAddToolStripMenuItem";
             this.quickLoginAddToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
             this.quickLoginAddToolStripMenuItem.Text = "Quick Login";
             this.quickLoginAddToolStripMenuItem.Click += new System.EventHandler(this.quickLoginAddToolStripMenuItem_Click);
-            // 
+            //
             // bulkUserPassToolStripMenuItem
-            // 
+            //
             this.bulkUserPassToolStripMenuItem.Name = "bulkUserPassToolStripMenuItem";
             this.bulkUserPassToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
             this.bulkUserPassToolStripMenuItem.Text = "User:Pass";
+            this.bulkUserPassToolStripMenuItem.ToolTipText = "Add accounts through managed Playwright Firefox";
             this.bulkUserPassToolStripMenuItem.Click += new System.EventHandler(this.bulkUserPassToolStripMenuItem_Click);
-            // 
+            //
+            // legacyUserPassToolStripMenuItem
+            //
+            this.legacyUserPassToolStripMenuItem.Name = "legacyUserPassToolStripMenuItem";
+            this.legacyUserPassToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
+            this.legacyUserPassToolStripMenuItem.Text = "User:Pass (Legacy)";
+            this.legacyUserPassToolStripMenuItem.ToolTipText = "Add accounts through the legacy browser flow";
+            this.legacyUserPassToolStripMenuItem.Click += new System.EventHandler(this.legacyUserPassToolStripMenuItem_Click);
+            //
+            // legacyUserLoginToolStripMenuItem
+            //
+            this.legacyUserLoginToolStripMenuItem.Name = "legacyUserLoginToolStripMenuItem";
+            this.legacyUserLoginToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
+            this.legacyUserLoginToolStripMenuItem.Text = "User:Login (CBP)";
+            this.legacyUserLoginToolStripMenuItem.ToolTipText = "Legacy CBP user:login flow";
+            this.legacyUserLoginToolStripMenuItem.Click += new System.EventHandler(this.legacyUserLoginToolStripMenuItem_Click);
+            //
             // byCookieToolStripMenuItem
-            // 
+            //
             this.byCookieToolStripMenuItem.Name = "byCookieToolStripMenuItem";
             this.byCookieToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.byCookieToolStripMenuItem.Text = "Cookie(s)";
+            this.byCookieToolStripMenuItem.Text = "Legacy Bulk Import (CBP)";
             this.byCookieToolStripMenuItem.Click += new System.EventHandler(this.byCookieToolStripMenuItem_Click);
             // 
             // customURLJSToolStripMenuItem
@@ -1189,6 +1211,8 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.ToolStripMenuItem manualToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem quickLoginAddToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem bulkUserPassToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem legacyUserPassToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem legacyUserLoginToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem byCookieToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip OpenBrowserStrip;
         private System.Windows.Forms.ToolStripMenuItem customURLToolStripMenuItem;

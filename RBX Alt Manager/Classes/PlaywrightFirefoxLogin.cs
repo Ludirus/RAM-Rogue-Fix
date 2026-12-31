@@ -10,7 +10,6 @@ namespace RBX_Alt_Manager.Classes
     internal static class PlaywrightFirefoxLogin
     {
         private const string LoginUrl = "https://www.roblox.com/login";
-        private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0";
 
         public static async Task RunAsync(string username, string password, bool persistent)
         {
@@ -23,7 +22,6 @@ namespace RBX_Alt_Manager.Classes
             BrowserTypeLaunchPersistentContextOptions options = new BrowserTypeLaunchPersistentContextOptions
             {
                 Headless = false,
-                UserAgent = UserAgent,
                 Locale = "en-US",
                 ViewportSize = null,
                 Args = new[] { "--no-remote", "--new-instance" }
