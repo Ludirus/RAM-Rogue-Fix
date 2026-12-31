@@ -53,6 +53,7 @@ namespace RBX_Alt_Manager.Classes
             if (account == null || string.IsNullOrWhiteSpace(account.SecurityToken))
                 return;
 
+            await account.ConfirmSessionAsync().ConfigureAwait(false);
             string token = NormalizeSecurityToken(account.SecurityToken);
             string targetUrl = string.IsNullOrEmpty(url) ? RobloxHomeUrl : url;
             bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
@@ -174,7 +175,7 @@ namespace RBX_Alt_Manager.Classes
                 }
 
                 if (PostPageCreation != null)
-                    try { await PostPageCreation(cdp).ConfigureAwait(false); } catch { }
+                    await PostPageCreation(cdp).ConfigureAwait(false);
 
                 try { await cdp.NavigateAsync(Url).ConfigureAwait(false); } catch { }
 
@@ -273,14 +274,13 @@ namespace RBX_Alt_Manager.Classes
         private async Task SignInAsync(string Username, string Password, string[] Arguments)
         {
             bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
-            bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
             string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
             string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
             string profile = Path.Combine(ChromiumInstaller.ProfilesDir, persistent ? "_login" : $"_login_{Guid.NewGuid():N}");
 
             BrowserConfig config = LoadBrowserConfig();
             List<string> loginArguments = Arguments?.ToList() ?? new List<string>();
-            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, loginArguments.ToArray(), config).ConfigureAwait(false);
+            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, false, loginArguments.ToArray(), config).ConfigureAwait(false);
 
             if (!port.HasValue)
             {
@@ -295,9 +295,6 @@ namespace RBX_Alt_Manager.Classes
                 long sinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1000;
 
                 await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
-
-                if (stealth)
-                    try { await cdp.InjectStealthAsync().ConfigureAwait(false); } catch { }
 
                 if (persistent)
                 {
@@ -325,8 +322,8 @@ namespace RBX_Alt_Manager.Classes
 
                 bool userPass = !string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password);
                 await OpenLoginPageAsync(cdp, browserProcess, userPass).ConfigureAwait(false);
-                if (userPass)
-                    await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
+                if (userPass && !await cdp.FillLoginAsync(Username, Password).ConfigureAwait(false))
+                    throw new LoginPageException("Chromium could not fill the login form. Try Add Account manually.");
 
                 if (config?.PostNavigateScripts != null)
                 {
@@ -336,6 +333,7 @@ namespace RBX_Alt_Manager.Classes
 
                 string typedPassword = null;
                 string capturedCookie = null;
+                bool verificationPending = false;
                 (long Id, string Name)? loginUser = null;
 
                 for (int tick = 0; tick < LoginPollTicks; tick++)
@@ -350,17 +348,25 @@ namespace RBX_Alt_Manager.Classes
                         if (!string.IsNullOrEmpty(capturedCookie))
                         {
                             loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
-                            break;
+                            await Task.Delay(LoginPollMs).ConfigureAwait(false);
+                            if (await cdp.GetRoblosecurityAsync().ConfigureAwait(false) == capturedCookie) break;
+                            capturedCookie = null;
+                            continue;
                         }
                     }
                     catch (Exception ex) when (CdpClient.MeansDisconnected(ex.Message))
                     {
+                        capturedCookie = null;
                         break;
                     }
-                    catch { }
+                    catch { capturedCookie = null; }
 
                     if (tick % 4 == 0)
-                        CheckLoginStatus(await cdp.LoginPageStatusAsync().ConfigureAwait(false));
+                    {
+                        int status = await cdp.LoginPageStatusAsync().ConfigureAwait(false);
+                        verificationPending = status == -1;
+                        CheckLoginStatus(status);
+                    }
 
                     string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
                     if (!string.IsNullOrEmpty(fieldPass)) typedPassword = fieldPass;
@@ -373,7 +379,8 @@ namespace RBX_Alt_Manager.Classes
 
                 if (string.IsNullOrEmpty(capturedCookie))
                 {
-                    if (userPass) throw new InvalidOperationException("Sign-in ended before Roblox returned a session.");
+                    if (verificationPending) throw new LoginPageException("Roblox verification was incomplete. Finish verification before continuing.");
+                    if (userPass) throw new InvalidOperationException("Sign-in ended before Roblox returned a session. Complete any verification in the browser.");
                     return;
                 }
 
@@ -382,10 +389,11 @@ namespace RBX_Alt_Manager.Classes
                     throw new InvalidOperationException("Roblox could not confirm this session. Try again shortly.");
 
                 ValidateLoginIdentity(account.UserID, loginUser?.Id, userPass);
+                await account.ConfirmSessionAsync().ConfigureAwait(false);
 
                 string passwordToSave = string.Empty;
                 if (loginUser.HasValue && AccountManager.General.Get<bool>("SavePasswords"))
-                    passwordToSave = string.IsNullOrEmpty(typedPassword) ? Password : typedPassword;
+                    passwordToSave = typedPassword;
 
                 AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(account, passwordToSave));
             }
@@ -758,8 +766,11 @@ namespace RBX_Alt_Manager.Classes
         private static async Task PlantSessionAsync(CdpClient cdp, string token)
         {
             double expires = DateTimeOffset.UtcNow.AddYears(1).ToUnixTimeSeconds();
+            await cdp.DeleteRoblosecurityAsync("www.roblox.com").ConfigureAwait(false);
+            await cdp.DeleteRoblosecurityAsync(".roblox.com").ConfigureAwait(false);
             await cdp.SetRoblosecurityAsync(token, ".roblox.com", expires).ConfigureAwait(false);
-            await cdp.SetRoblosecurityAsync(token, "www.roblox.com", expires).ConfigureAwait(false);
+            if (await cdp.GetRoblosecurityAsync().ConfigureAwait(false) != token)
+                throw new InvalidOperationException("Chromium could not restore this session. Try signing in again.");
         }
 
         private static async Task WaitForExitOrKillAsync(Process process, int timeoutMs)

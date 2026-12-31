@@ -82,17 +82,6 @@ namespace RBX_Alt_Manager.Classes
   } catch (e) {}
 })();";
 
-        private const string LoginSubmitScript = @"(function () {
-   var pass = document.querySelector('#login-password');
-   var button = document.querySelector('#login-button')
-     || (pass && pass.form && pass.form.querySelector('button[type=submit]'))
-     || document.querySelector('form button[type=submit]');
-   if (!button) { return false; }
-   button.disabled = false;
-   button.removeAttribute('disabled');
-   button.click();
-   return true;
- })()";
 
         private readonly ClientWebSocket Socket;
         private readonly SemaphoreSlim SendLock = new SemaphoreSlim(1, 1);
@@ -261,33 +250,20 @@ namespace RBX_Alt_Manager.Classes
 
         public async Task SetRoblosecurityAsync(string value, string domain, double? expires = null, CancellationToken cancellationToken = default)
         {
-            if (expires.HasValue)
+            var result = await SendAsync("Network.setCookie", new
             {
-                await SendAsync("Network.setCookie", new
-                {
-                    name = ".ROBLOSECURITY",
-                    value,
-                    domain,
-                    path = "/",
-                    secure = true,
-                    httpOnly = true,
-                    sameSite = "None",
-                    expires = expires.Value
-                }, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await SendAsync("Network.setCookie", new
-                {
-                    name = ".ROBLOSECURITY",
-                    value,
-                    domain,
-                    path = "/",
-                    secure = true,
-                    httpOnly = true,
-                    sameSite = "None"
-                }, cancellationToken).ConfigureAwait(false);
-            }
+                name = ".ROBLOSECURITY",
+                value,
+                domain,
+                path = "/",
+                secure = true,
+                httpOnly = true,
+                sameSite = "None",
+                expires
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (result["success"]?.Value<bool>() == false)
+                throw new InvalidOperationException("Chromium could not restore this session.");
         }
 
         public async Task<string> GetRoblosecurityAsync(CancellationToken cancellationToken = default)
@@ -319,6 +295,7 @@ namespace RBX_Alt_Manager.Classes
                 var code = entry && entry.responseStatus || 0;
                 if (code >= 400 && code < 500) return code;
                 var text = (document.body && document.body.innerText || '').trim().toLowerCase();
+                if (/verify you['\u2019]re human/.test(text)) return -1;
                 if (text === 'priority shed') return 503;
                 if (text.indexOf('upstream connect error') === 0) return 504;
                 return code;
@@ -354,7 +331,7 @@ namespace RBX_Alt_Manager.Classes
             return false;
         }
 
-        public async Task<bool> FillLoginAsync(string username, string password, bool pressSignIn = true, CancellationToken cancellationToken = default)
+        public async Task<bool> FillLoginAsync(string username, string password, CancellationToken cancellationToken = default)
         {
             int streak = 0;
             bool filledOnce = false;
@@ -405,14 +382,7 @@ namespace RBX_Alt_Manager.Classes
                 {
                     streak++;
 
-                    if (streak >= 2)
-                    {
-                        if (!pressSignIn)
-                            return true;
-
-                        JToken submitResult = await EvalAsync(LoginSubmitScript, cancellationToken).ConfigureAwait(false);
-                        return submitResult != null && submitResult.Type == JTokenType.Boolean && submitResult.Value<bool>();
-                    }
+                    if (streak >= 2) return true;
                 }
                 else
                 {

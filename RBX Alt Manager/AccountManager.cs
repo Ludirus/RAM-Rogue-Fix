@@ -637,10 +637,10 @@ namespace RBX_Alt_Manager
                 ForeColor = ThemeEditor.FormsForeground
             };
 
-            var label = new Label { Left = 15, Top = 12, Text = text, AutoSize = true };
+            var label = new Label { Left = 15, Top = 12, Text = text, AutoSize = true, MaximumSize = new Size(310, 0) };
             Control input = big ? (Control)new RichTextBox { DetectUrls = false } : new TextBox();
             input.Text = defaultText;
-            input.Bounds = new Rectangle(15, 34, 310, big ? 270 : 22);
+            input.Bounds = new Rectangle(15, big ? 50 : 34, 310, big ? 254 : 22);
             var confirmation = new Button { Text = "OK", Left = 229, Width = 96, Top = big ? 318 : 68, Height = 26, DialogResult = DialogResult.OK };
 
             prompt.Controls.AddRange(new[] { input, confirmation, label });
@@ -1286,7 +1286,7 @@ namespace RBX_Alt_Manager
         private async void bulkUserPassToolStripMenuItem_Click(object sender, EventArgs e)
         {
             const string title = "User:Pass (Chromium)";
-            string input = ShowDialog("Enter one username:password per line.", title, big: true);
+            string input = ShowDialog("Enter one username:password per line.\nClick Sign in and finish verification in each window.", title, big: true);
             if (input == "/UC") return;
 
             var lines = input.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
@@ -1314,6 +1314,7 @@ namespace RBX_Alt_Manager
                     startedLogin = true;
                     try
                     {
+                        Text = $"{title} ({i + 1}/{lines.Length}) - Complete sign-in in Chromium";
                         await new AccountBrowser().Login(lines[i].Substring(0, separator).Trim(), lines[i].Substring(separator + 1));
                         added++;
                     }

@@ -125,6 +125,28 @@ namespace RBX_Alt_Manager
 
         public RestRequest MakeRequest(string url, Method method = Method.Get) => new RestRequest(url, method).AddCookie(".ROBLOSECURITY", SecurityToken, "/", ".roblox.com");
 
+        internal async Task ConfirmSessionAsync()
+        {
+            var request = MakeRequest("v1/users/authenticated");
+            request.Timeout = 10000;
+            var response = await AccountManager.UsersClient.ExecuteAsync(request).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                throw new InvalidOperationException("Roblox rejected this session. Sign in again using Add Account.");
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+                throw new InvalidOperationException("Roblox denied the session check. Complete any required verification in the browser.");
+            if ((int)response.StatusCode == 429)
+                throw new InvalidOperationException("Roblox is limiting session checks. Wait before trying again.");
+            if (!response.IsSuccessful || string.IsNullOrWhiteSpace(response.Content))
+                throw new InvalidOperationException("Could not verify the session with Roblox. Try again shortly.");
+
+            JObject user;
+            try { user = JObject.Parse(response.Content); }
+            catch (JsonException) { throw new InvalidOperationException("Roblox returned an unreadable session response."); }
+
+            if (!long.TryParse(user["id"]?.ToString(), out long id) || id <= 0 || id != UserID)
+                throw new InvalidOperationException("The saved session does not match this account. Sign in again using Add Account.");
+        }
+
         public bool GetAuthTicket(out string Ticket)
         {
             Ticket = string.Empty;
@@ -603,6 +625,9 @@ namespace RBX_Alt_Manager
             }
 
             try { ClientSettingsPatcher.PatchSettings(); } catch (Exception Ex) { Program.Logger.Error($"Failed to patch ClientAppSettings: {Ex}"); }
+
+            try { await ConfirmSessionAsync(); }
+            catch (InvalidOperationException ex) { return $"ERROR: {ex.Message}"; }
 
             string Token = null;
             if (!await Task.Run(() => GetCSRFToken(out Token))) return $"ERROR: {Token}";
