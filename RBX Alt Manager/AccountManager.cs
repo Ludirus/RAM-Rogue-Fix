@@ -86,7 +86,7 @@ namespace RBX_Alt_Manager
         public event EventHandler<GameArgs> RecentGameAdded;
 
         private bool IsResettingPassword;
-        private bool IsDownloadingChromium;
+        private bool IsDownloadingFirefox;
         private bool LaunchNext;
         private CancellationTokenSource LauncherToken;
 
@@ -1143,9 +1143,9 @@ namespace RBX_Alt_Manager
             return Reply("404 not found", false, 404);
         }
 
-        public void SetChromiumDownloadState(bool active, int percentage)
+        public void SetFirefoxDownloadState(bool active, int percentage)
         {
-            IsDownloadingChromium = active;
+            IsDownloadingFirefox = active;
 
             this.InvokeIfRequired(() =>
             {
@@ -1164,11 +1164,11 @@ namespace RBX_Alt_Manager
 
             Utilities.EnsureStartMenuShortcut();
 
-            if (!Login.Get<bool>("PersistentProfile") && Directory.Exists(ChromiumInstaller.ProfilesDir))
+            if (!Login.Get<bool>("PersistentProfile") && Directory.Exists(PlaywrightFirefoxInstaller.ProfilesDir))
             {
                 try
                 {
-                    foreach (string dir in Directory.GetDirectories(ChromiumInstaller.ProfilesDir))
+                    foreach (string dir in Directory.GetDirectories(PlaywrightFirefoxInstaller.ProfilesDir))
                     {
                         string name = Path.GetFileName(dir);
                         if (name.StartsWith("_login", StringComparison.Ordinal) || name.StartsWith("_session", StringComparison.Ordinal))
@@ -1178,24 +1178,23 @@ namespace RBX_Alt_Manager
                 catch { }
             }
 
-            if (string.IsNullOrWhiteSpace(Login.Get("ManualBinaryPath")) && string.IsNullOrEmpty(ChromiumInstaller.GetCachedBinary()) && string.IsNullOrEmpty(ChromiumInstaller.FindSystemChromium()))
+            if (!PlaywrightFirefoxInstaller.IsInstalled)
             {
                 Task.Run(async () =>
                 {
-                    SetChromiumDownloadState(true, 0);
+                    SetFirefoxDownloadState(true, 0);
 
                     try
                     {
-                        Progress<float> progress = new Progress<float>(p => SetChromiumDownloadState(true, (int)Math.Max(0, Math.Min(100, p * 100f))));
-                        await ChromiumInstaller.EnsureChromiumAsync(progress);
+                        await PlaywrightFirefoxInstaller.EnsureAsync();
                     }
                     catch (Exception ex)
                     {
-                        Program.Logger.Error($"[AccountManager_Shown] Failed to download Chromium: {ex}");
+                        Program.Logger.Error($"[AccountManager_Shown] Failed to install Playwright Firefox: {ex}");
                     }
                     finally
                     {
-                        SetChromiumDownloadState(false, 0);
+                        SetFirefoxDownloadState(false, 100);
                     }
                 });
             }
@@ -1269,13 +1268,13 @@ namespace RBX_Alt_Manager
             {
                 Program.Logger.Error($"[Add_Click] An error was encountered attempting to login: {x}");
 
-                if (Directory.Exists(ChromiumInstaller.ChromiumDir) && Utilities.YesNoPrompt("An error was encountered attempting to login", "You may have a corrupted chromium installation", "Would you like to re-install chromium?", false))
+                if (PlaywrightFirefoxInstaller.IsInstalled && Utilities.YesNoPrompt("An error was encountered attempting to login", "The managed Firefox installation may be corrupted", "Would you like to re-install Firefox?", false))
                 {
-                    try { Directory.Delete(ChromiumInstaller.ChromiumDir, true); }
+                    try { Directory.Delete(PlaywrightFirefoxInstaller.BrowserCacheDir, true); }
                     catch
                     {
                         MessageBox.Show("Rogue Account Manager will now close since it can't delete the folder while it's in use.", "", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        Process.Start("cmd.exe", $"/c rmdir /s /q \"{ChromiumInstaller.ChromiumDir}\"");
+                        Process.Start("cmd.exe", $"/c rmdir /s /q \"{PlaywrightFirefoxInstaller.BrowserCacheDir}\"");
                         Environment.Exit(0);
                     }
                 }
@@ -1290,7 +1289,7 @@ namespace RBX_Alt_Manager
 
         private void DownloadProgressBar_Click(object sender, EventArgs e)
         {
-            MessageBox.Show("Chromium is currently being downloaded. If this fails, an installed Chrome or Microsoft Edge browser will be used automatically.", "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("Playwright Firefox is currently being installed. Please try again when the download finishes.", "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void DLChromiumLabel_Click(object sender, EventArgs e) => DownloadProgressBar_Click(sender, e);
@@ -1538,7 +1537,7 @@ namespace RBX_Alt_Manager
 
         private void AccountManager_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (IsDownloadingChromium && !Utilities.YesNoPrompt("Rogue Account Manager", "Chromium is still being downloaded, exiting may corrupt your chromium installation and prevent account manager from working", "Exit anyways?", false))
+            if (IsDownloadingFirefox && !Utilities.YesNoPrompt("Rogue Account Manager", "Playwright Firefox is still being installed, exiting may interrupt the browser download", "Exit anyways?", false))
             {
                 e.Cancel = true;
 

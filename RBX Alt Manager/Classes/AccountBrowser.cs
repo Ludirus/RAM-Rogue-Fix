@@ -54,6 +54,12 @@ namespace RBX_Alt_Manager.Classes
             if (account == null || string.IsNullOrWhiteSpace(account.SecurityToken))
                 return;
 
+            if (PlaywrightFirefoxLoginEnabled() && postNavigation == null)
+            {
+                await PlaywrightFirefoxBrowser.OpenAsync(account, url, script).ConfigureAwait(false);
+                return;
+            }
+
             string token = NormalizeSecurityToken(account.SecurityToken);
             string targetUrl = string.IsNullOrEmpty(url) ? RobloxHomeUrl : url;
             bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
@@ -262,6 +268,12 @@ namespace RBX_Alt_Manager.Classes
 
         public async Task Login(string Username = "", string Password = "", string[] Arguments = null)
         {
+            if (PlaywrightFirefoxLoginEnabled())
+            {
+                await PlaywrightFirefoxLogin.RunAsync(Username, Password, AccountManager.Login?.Get<bool>("PersistentProfile") ?? false).ConfigureAwait(false);
+                return;
+            }
+
             bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
             bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
             string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
@@ -398,6 +410,8 @@ namespace RBX_Alt_Manager.Classes
             }
         }
 
+        private static bool PlaywrightFirefoxLoginEnabled() => true;
+
         public static void CreateGrid(Vector2 Size)
         {
             ScreenGrid = new Dictionary<int, Vector2>();
@@ -411,11 +425,11 @@ namespace RBX_Alt_Manager.Classes
         {
             if (string.IsNullOrWhiteSpace(manualPath) && string.IsNullOrEmpty(ChromiumInstaller.GetCachedBinary()))
             {
-                AccountManager.Instance?.SetChromiumDownloadState(true, 0);
+                AccountManager.Instance?.SetFirefoxDownloadState(true, 0);
 
                 Progress<float> progress = new Progress<float>(p =>
                 {
-                    AccountManager.Instance?.SetChromiumDownloadState(true, (int)Math.Max(0, Math.Min(100, p * 100f)));
+                    AccountManager.Instance?.SetFirefoxDownloadState(true, (int)Math.Max(0, Math.Min(100, p * 100f)));
                 });
 
                 try
@@ -424,7 +438,7 @@ namespace RBX_Alt_Manager.Classes
                 }
                 finally
                 {
-                    AccountManager.Instance?.SetChromiumDownloadState(false, 0);
+                    AccountManager.Instance?.SetFirefoxDownloadState(false, 0);
                 }
             }
 
