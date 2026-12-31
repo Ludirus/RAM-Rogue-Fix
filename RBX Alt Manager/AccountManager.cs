@@ -1312,9 +1312,11 @@ namespace RBX_Alt_Manager
             ImportAccountsForm.BringToFront();
         }
 
-        private async void bulkUserPassToolStripMenuItem_Click(object sender, EventArgs e)
+        private const int UserPassLoginGapMs = 8000;
+
+        private async Task ImportUserPassAsync(string title)
         {
-            string Combos = ShowDialog("Separate the accounts with new lines\nMust be in user:pass form", "Import by User:Pass", big: true);
+            string Combos = ShowDialog("Separate the accounts with new lines\nMust be in user:pass form", title, big: true);
 
             if (Combos == "/UC") return;
 
@@ -1327,6 +1329,7 @@ namespace RBX_Alt_Manager
             var Size = new System.Numerics.Vector2(455, 485);
             AccountBrowser.CreateGrid(Size);
 
+            bool startedLogin = false;
             for (int i = 0; i < ComboList.Count; i++)
             {
                 string Combo = ComboList[i];
@@ -1335,35 +1338,24 @@ namespace RBX_Alt_Manager
                 string pass = Combo.Substring(separator + 1);
 
                 if (string.IsNullOrEmpty(user) || string.IsNullOrEmpty(pass)) continue;
+                if (startedLogin) await Task.Delay(UserPassLoginGapMs);
+                startedLogin = true;
 
                 try
                 {
-                    await new AccountBrowser() { Index = i, Size = Size }.Login(user, pass);
+                    await new AccountBrowser { Index = i, Size = Size }.Login(user, pass);
                 }
                 catch (Exception ex)
                 {
-                    Program.Logger.Error($"[bulkUserPass] Failed to login {user}: {ex}");
-                    MessageBox.Show($"Failed to login {user}:\n{ex.Message}", "Import by User:Pass", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Program.Logger.Error($"[userPass] Failed to login {user}: {ex}");
+                    MessageBox.Show($"Failed to login {user}:\n{ex.Message}", title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }
 
-        private async void legacyUserPassToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            string Combos = ShowDialog("Separate the accounts with new lines\nMust be in user:pass form", "Legacy User:Pass", big: true);
+        private async void bulkUserPassToolStripMenuItem_Click(object sender, EventArgs e) => await ImportUserPassAsync("Import by User:Pass");
 
-            if (Combos == "/UC") return;
-
-            foreach (string line in Combos.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                string Combo = line.Trim();
-                int separator = Combo.IndexOf(':');
-
-                if (separator <= 0 || separator == Combo.Length - 1) continue;
-
-                await new AccountBrowser().Login(Combo.Substring(0, separator), Combo.Substring(separator + 1), usePlaywright: false);
-            }
-        }
+        private async void legacyUserPassToolStripMenuItem_Click(object sender, EventArgs e) => await ImportUserPassAsync("User:Pass (Playwright)");
 
         private async void legacyUserLoginToolStripMenuItem_Click(object sender, EventArgs e)
         {

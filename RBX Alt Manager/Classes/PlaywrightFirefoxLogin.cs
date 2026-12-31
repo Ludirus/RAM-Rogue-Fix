@@ -16,6 +16,7 @@ namespace RBX_Alt_Manager.Classes
 
         public static async Task RunAsync(string username, string password, bool persistent)
         {
+            string requestedUsername = username?.Trim() ?? string.Empty;
             string profile = Path.Combine(Environment.CurrentDirectory, "firefox-profiles", $"_login_{ProfileKey(username)}");
             Directory.CreateDirectory(Path.GetDirectoryName(profile));
 
@@ -96,7 +97,7 @@ namespace RBX_Alt_Manager.Classes
                 if (AccountManager.General.Get<bool>("SavePasswords") && !string.IsNullOrEmpty(typedPassword))
                 {
                     Account probe = new Account(capturedCookie);
-                    if (probe.Valid)
+                    if (probe.Valid && string.Equals(probe.Username, requestedUsername, StringComparison.OrdinalIgnoreCase))
                         passwordToSave = typedPassword;
                 }
 

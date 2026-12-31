@@ -184,8 +184,8 @@ namespace RBX_Alt_Manager
             //
             this.legacyUserPassToolStripMenuItem.Name = "legacyUserPassToolStripMenuItem";
             this.legacyUserPassToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.legacyUserPassToolStripMenuItem.Text = "User:Pass (Legacy)";
-            this.legacyUserPassToolStripMenuItem.ToolTipText = "Add accounts through the legacy browser flow";
+            this.legacyUserPassToolStripMenuItem.Text = "User:Pass (Playwright)";
+            this.legacyUserPassToolStripMenuItem.ToolTipText = "Add accounts through managed Playwright Firefox";
             this.legacyUserPassToolStripMenuItem.Click += new System.EventHandler(this.legacyUserPassToolStripMenuItem_Click);
             //
             // legacyUserLoginToolStripMenuItem
