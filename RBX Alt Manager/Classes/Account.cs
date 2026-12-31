@@ -137,37 +137,76 @@ namespace RBX_Alt_Manager
         {
             ticket = string.Empty;
             error = string.Empty;
-            for (int attempt = 0; attempt < 2; attempt++)
+            string assertion = GetClientAssertion();
+            bool refreshedToken = false;
+            bool retriedConnection = false;
+
+            while (true)
             {
-                var response = SendTicketRequest(token);
-                ticket = Header(response, "rbx-authentication-ticket");
-                if (response.IsSuccessful && !string.IsNullOrWhiteSpace(ticket)) return true;
+                var response = SendTicketRequest(token, assertion);
+                string value = Header(response, "rbx-authentication-ticket");
+                if (response.IsSuccessful && !string.IsNullOrWhiteSpace(value))
+                {
+                    ticket = value;
+                    return true;
+                }
 
                 string replacement = Header(response, "x-csrf-token");
-                if (attempt == 0 && response.StatusCode == HttpStatusCode.Forbidden && !string.IsNullOrEmpty(replacement))
+                if (!refreshedToken && response.StatusCode == HttpStatusCode.Forbidden &&
+                    !string.IsNullOrEmpty(replacement) && replacement != token)
                 {
                     token = replacement;
+                    refreshedToken = true;
                     continue;
                 }
 
-                if (attempt == 0 && TemporaryFailure(response))
+                if (assertion != null && (response.StatusCode == HttpStatusCode.BadRequest ||
+                    response.StatusCode == HttpStatusCode.UnsupportedMediaType || TemporaryFailure(response)))
                 {
+                    assertion = null;
+                    continue;
+                }
+
+                if (!retriedConnection && TemporaryFailure(response))
+                {
+                    retriedConnection = true;
                     System.Threading.Thread.Sleep(750);
                     continue;
                 }
 
                 error = TicketError(response);
+                return false;
             }
-            ticket = string.Empty;
-            return false;
         }
 
-        private RestResponse SendTicketRequest(string token = null)
+        private string GetClientAssertion()
+        {
+            var request = MakeRequest("v1/client-assertion/").AddHeader("Referer", "https://www.roblox.com/");
+            request.Timeout = 3000;
+            var response = AccountManager.AuthClient.Execute(request);
+            if (!response.IsSuccessful || string.IsNullOrWhiteSpace(response.Content)) return null;
+
+            try
+            {
+                var value = JObject.Parse(response.Content)["clientAssertion"];
+                string assertion = value?.Type == JTokenType.String ? value.Value<string>()?.Trim() : null;
+                return string.IsNullOrEmpty(assertion) ? null : assertion;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        private RestResponse SendTicketRequest(string token = null, string assertion = null)
         {
             var request = MakeRequest("v1/authentication-ticket/", Method.Post)
-                .AddHeader("Referer", "https://www.roblox.com/games/4924922222/Brookhaven-RP");
-            request.Timeout = 12000;
+                .AddHeader("Referer", "https://www.roblox.com/");
+            request.Timeout = assertion == null ? 12000 : 6000;
             if (!string.IsNullOrEmpty(token)) request.AddHeader("X-CSRF-TOKEN", token);
+            string body = assertion == null ? string.Empty : JsonConvert.SerializeObject(new { clientAssertion = assertion });
+            request.AddStringBody(body, DataFormat.Json);
+
             return AccountManager.AuthClient.Execute(request);
         }
 
@@ -564,12 +603,15 @@ namespace RBX_Alt_Manager
 
             try { ClientSettingsPatcher.PatchSettings(); } catch (Exception Ex) { Program.Logger.Error($"Failed to patch ClientAppSettings: {Ex}"); }
 
-            if (!GetCSRFToken(out string Token)) return $"ERROR: {Token}";
+            string Token = null;
+            if (!await Task.Run(() => GetCSRFToken(out Token))) return $"ERROR: {Token}";
 
-            if (AccountManager.ShuffleJobID && string.IsNullOrEmpty(JobID))
+            if (!FollowUser && AccountManager.ShuffleJobID && string.IsNullOrEmpty(JobID))
                 JobID = await Utilities.GetRandomJobId(PlaceID);
 
-            if (RequestTicket(Token, out string Ticket, out string ticketError))
+            string Ticket = null;
+            string ticketError = null;
+            if (await Task.Run(() => RequestTicket(Token, out Ticket, out ticketError)))
             {
                 if (AccountManager.General.Get<bool>("AutoCloseLastProcess"))
                 {

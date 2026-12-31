@@ -1352,7 +1352,7 @@ namespace RBX_Alt_Manager
             RefreshView();
         }
 
-        private void JoinServer_Click(object sender, EventArgs e)
+        private async void JoinServer_Click(object sender, EventArgs e)
         {
             Match IDMatch = Regex.Match(PlaceID.Text, @"\/games\/(\d+)[\/|\?]?"); // idiotproofing
 
@@ -1375,24 +1375,26 @@ namespace RBX_Alt_Manager
 
             CancelLaunching();
 
-            bool LaunchMultiple = AccountsView.SelectedObjects.Count > 1;
-
-            new Thread(async () => // finally fixing an ancient bug in a dumb way, p.s. i do not condone this.
+            string jobId = VIPServer ? JobID.Text.Substring(4) : JobID.Text;
+            var accounts = AccountsView.SelectedObjects.Cast<Account>().ToList();
+            try
             {
-                if (LaunchMultiple)
+                if (accounts.Count > 1)
                 {
                     LauncherToken = new CancellationTokenSource();
-
-                    await LaunchAccounts(SelectedAccounts, PlaceId, VIPServer ? JobID.Text.Substring(4) : JobID.Text, false, VIPServer);
+                    await LaunchAccounts(accounts, PlaceId, jobId, false, VIPServer);
                 }
-                else if (SelectedAccount != null)
+                else if (accounts.Count == 1)
                 {
-                    string res = await SelectedAccount.JoinServer(PlaceId, VIPServer ? JobID.Text.Substring(4) : JobID.Text, false, VIPServer);
-
-                    if (!res.Contains("Success"))
-                        Utilities.ShowMessage(res);
+                    string result = await accounts[0].JoinServer(PlaceId, jobId, false, VIPServer);
+                    if (result != "Success") Utilities.ShowMessage(result);
                 }
-            }).Start();
+            }
+            catch (Exception ex)
+            {
+                Program.Logger.Error($"[JoinServer] {ex.GetType().Name}");
+                Utilities.ShowMessage("Could not start Roblox. Check your connection and try again.", "Join Game");
+            }
         }
 
         private async void Follow_Click(object sender, EventArgs e)
@@ -1890,6 +1892,7 @@ namespace RBX_Alt_Manager
 
             bool AsyncJoin = General.Get<bool>("AsyncJoin");
             CancellationTokenSource Token = LauncherToken;
+            var failures = new List<string>();
 
             foreach (Account account in Accounts)
             {
@@ -1904,14 +1907,15 @@ namespace RBX_Alt_Manager
                     if (!string.IsNullOrEmpty(account.GetField("SavedJobId"))) JobId = account.GetField("SavedJobId");
                 }
 
-                await account.JoinServer(PlaceId, JobId, FollowUser, VIPServer);
+                string result = await account.JoinServer(PlaceId, JobId, FollowUser, VIPServer);
+                if (result != "Success") failures.Add($"{account.Username} - {result}");
 
-                if (AsyncJoin)
+                if (AsyncJoin && result == "Success")
                 {
-                    while (!LaunchNext)
+                    while (!LaunchNext && !Token.IsCancellationRequested)
                         await Task.Delay(50);
                 }
-                else
+                else if (!Token.IsCancellationRequested && account != Accounts.Last())
                     await Task.Delay(Delay * 1000);
 
                 LaunchNext = false;
@@ -1921,6 +1925,7 @@ namespace RBX_Alt_Manager
 
             Token.Cancel();
             Token.Dispose();
+            if (failures.Count > 0) Utilities.ShowMessage(string.Join("\n", failures), "Join Game");
         }
 
         public void NextAccount() => LaunchNext = true;
