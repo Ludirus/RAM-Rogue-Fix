@@ -315,6 +315,9 @@ namespace RBX_Alt_Manager.Classes
         public async Task<bool> WaitForSelectorAsync(string selector, int attempts = 40, CancellationToken cancellationToken = default)
         {
             string probe = $"document.querySelector({JsonConvert.SerializeObject(selector)}) ? true : false";
+            if (selector == "#login-username")
+                probe += @" || (location.protocol === 'chrome-error:' ||
+                    /upstream connect error|connection timeout|gateway timeout|service unavailable/i.test((document.body || {}).innerText || '') ? 'offline' : false)";
 
             for (int i = 0; i < attempts; i++)
             {
@@ -329,7 +332,11 @@ namespace RBX_Alt_Manager.Classes
 
                     if (val != null && val.Type == JTokenType.Boolean && val.Value<bool>())
                         return true;
+
+                    if (val?.Type == JTokenType.String && val.Value<string>() == "offline")
+                        throw new IOException("Roblox login page unavailable.");
                 }
+                catch (IOException) { throw; }
                 catch (Exception ex) when (MeansDisconnected(ex.Message))
                 {
                     return false;

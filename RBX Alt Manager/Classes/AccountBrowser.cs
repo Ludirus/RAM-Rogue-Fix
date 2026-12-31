@@ -44,7 +44,7 @@ namespace RBX_Alt_Manager.Classes
             catch (Exception ex)
             {
                 Program.Logger.Error($"[AccountBrowser] Failed to open browser: {ex}");
-                AccountManager.Instance?.InvokeIfRequired(() => MessageBox.Show(ex.Message, "Open Browser", MessageBoxButtons.OK, MessageBoxIcon.Error));
+                AccountManager.Instance?.InvokeIfRequired(() => Utilities.ShowMessage(ex.Message, "Open Browser", MessageBoxButtons.OK, MessageBoxIcon.Error));
             }
         }
 
@@ -314,13 +314,29 @@ namespace RBX_Alt_Manager.Classes
                         await cdp.EvalAsync(preScript).ConfigureAwait(false);
                 }
 
-                await cdp.NavigateAsync(RobloxLoginUrl).ConfigureAwait(false);
-
-                if (!string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password))
+                bool prefill = !string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password);
+                for (int attempt = 0; ; attempt++)
                 {
-                    if (await cdp.WaitForSelectorAsync("#login-username", 40).ConfigureAwait(false))
-                        await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
+                    if (browserProcess.HasExited) throw new InvalidOperationException("Chromium closed before the login page loaded.");
+                    try
+                    {
+                        await cdp.NavigateAsync(RobloxLoginUrl).ConfigureAwait(false);
+                        if (await cdp.WaitForSelectorAsync("#login-username", 40).ConfigureAwait(false)) break;
+                        if (browserProcess.HasExited) throw new InvalidOperationException("Chromium closed before the login page loaded.");
+                        if (!prefill) break;
+                        throw new InvalidOperationException("The Roblox login form did not load. Try again.");
+                    }
+                    catch (Exception ex) when (ex is IOException || ex.Message.StartsWith("The page did not load:", StringComparison.Ordinal))
+                    {
+                        if (browserProcess.HasExited) throw new InvalidOperationException("Chromium closed before the login page loaded.");
+                    }
+
+                    if (attempt == 2) throw new InvalidOperationException("The Roblox login page could not connect after three attempts. Try again shortly.");
+                    Program.Logger.Warn($"[Login] Page unavailable. Retrying ({attempt + 1}/2).");
+                    await Task.Delay(1500 * (attempt + 1)).ConfigureAwait(false);
                 }
+
+                if (prefill) await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
 
                 if (config?.PostNavigateScripts != null)
                 {
@@ -381,7 +397,9 @@ namespace RBX_Alt_Manager.Classes
                         }
                     }
 
-                    AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(capturedCookie, passwordToSave));
+                    Account added = null;
+                    AccountManager.Instance.InvokeIfRequired(() => added = AccountManager.AddAccount(capturedCookie, passwordToSave));
+                    if (added == null) throw new InvalidOperationException("Roblox did not confirm the account. Try adding it again.");
                 }
                 else if (!string.IsNullOrEmpty(Username))
                     throw new InvalidOperationException("The Chromium sign-in ended before a session was available.");

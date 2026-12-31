@@ -15,6 +15,11 @@ namespace Auto_Update
         public AutoUpdater()
         {
             InitializeComponent();
+            RBX_Alt_Manager.Forms.ThemeEditor.LoadTheme();
+            BackColor = RBX_Alt_Manager.Forms.ThemeEditor.FormsBackground;
+            ForeColor = RBX_Alt_Manager.Forms.ThemeEditor.FormsForeground;
+            Controls.ApplyTheme();
+            RBX_Alt_Manager.AccountManager.SetDarkBar(Handle);
         }
 
         private string FileName = "Update.zip";
@@ -175,7 +180,7 @@ namespace Auto_Update
                 SetStatus("Error");
                 Invoke(new Action(() =>
                 {
-                    var Result = MessageBox.Show(this, $"Something went wrong! \n{x.Message}\n{x.StackTrace}", "Auto Updater", MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
+                    var Result = Utilities.ShowMessage(this, $"Something went wrong! \n{x.Message}\n{x.StackTrace}", "Auto Updater", MessageBoxButtons.RetryCancel, MessageBoxIcon.Error);
 
                     if (Result == DialogResult.Retry)
                     {

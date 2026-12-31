@@ -322,7 +322,7 @@ namespace RBX_Alt_Manager.Forms
         {
             UseDarkTopBar = !UseDarkTopBar;
             SaveTheme();
-            MessageBox.Show("This option requires RAM to be restarted.\nThis may not work on older versions of windows.\nEnabled: " + (UseDarkTopBar ? "True" : "false"), "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Utilities.ShowMessage("This option requires RAM to be restarted.\nThis may not work on older versions of windows.\nEnabled: " + (UseDarkTopBar ? "True" : "false"), "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 }

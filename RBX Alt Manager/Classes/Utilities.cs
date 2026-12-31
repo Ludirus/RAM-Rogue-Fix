@@ -221,27 +221,88 @@ public static Color Lerp(this Color s, Color t, float k)
         if (CanSave && AccountManager.Prompts.Exists(Hash))
             return AccountManager.Prompts.Get<bool>(Hash);
 
-        TaskDialog Dialog = TaskDialog.IsPlatformSupported == true ? new TaskDialog()
-        {
-            Caption = Caption,
-            InstructionText = Instruction,
-            Text = Text,
-            FooterCheckBoxText = CanSave ? "Don't show this again and remember my choice" : null,
-            StandardButtons = TaskDialogStandardButtons.Yes | TaskDialogStandardButtons.No,
-        } : null;
+        var remember = CanSave ? new CheckBox { Text = "Remember my choice", AutoSize = true } : null;
+        bool yes = ShowMessage(null, $"{Instruction}\n\n{Text}", Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, remember) == DialogResult.Yes;
 
-        var DR = Dialog?.Show();
-
-        if (CanSave && Dialog?.FooterCheckBoxChecked == true)
+        if (remember?.Checked == true && (SaveIfNo || yes))
         {
-            if (SaveIfNo || (!SaveIfNo && DR == TaskDialogResult.Yes))
-            {
-                AccountManager.Prompts.Set(Hash, DR == TaskDialogResult.Yes ? "true" : "false");
-                AccountManager.IniSettings.Save("RAMSettings.ini");
-            }
+            AccountManager.Prompts.Set(Hash, yes.ToString());
+            AccountManager.IniSettings.Save("RAMSettings.ini");
+        }
+        return yes;
+    }
+
+    public static DialogResult ShowMessage(string text, string caption = "Rogue Account Manager", MessageBoxButtons buttons = MessageBoxButtons.OK, MessageBoxIcon icon = MessageBoxIcon.None) =>
+        ShowMessage(null, text, caption, buttons, icon);
+
+    public static DialogResult ShowMessage(Form owner, string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, CheckBox remember = null)
+    {
+        owner ??= AccountManager.Instance;
+        if (owner?.IsDisposed == true) return DialogResult.Cancel;
+        if (owner?.InvokeRequired == true)
+            return (DialogResult)owner.Invoke(new Func<DialogResult>(() => ShowMessage(owner, text, caption, buttons, icon, remember)));
+
+        using var dialog = new Form
+        {
+            Text = caption,
+            ShowInTaskbar = false,
+            ShowIcon = false,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            StartPosition = owner?.Visible == true ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen,
+            BackColor = ThemeEditor.FormsBackground,
+            ForeColor = ThemeEditor.FormsForeground
+        };
+        var area = Screen.FromControl(owner ?? dialog).WorkingArea;
+        int width = Math.Min((int)(410 * Program.Scale), area.Width - 60);
+        int margin = (int)(16 * Program.Scale);
+        var label = new Label { Text = text, AutoSize = true, MaximumSize = new Size(width - 2 * margin, 0), Location = new Point(margin, margin) };
+        dialog.Controls.Add(label);
+        label.Rescale();
+        int top = label.Bottom + margin;
+        if (top > area.Height / 2)
+        {
+            label.AutoSize = false;
+            label.Size = new Size(width - 2 * margin, area.Height / 2);
+            top = label.Bottom + margin;
+            var details = new RichTextBox { Bounds = label.Bounds, ReadOnly = true, Text = text, DetectUrls = false };
+            label.Visible = false;
+            dialog.Controls.Add(details);
         }
 
-        return DR != null ? DR == TaskDialogResult.Yes : MessageBox.Show($"{Instruction}\n{Text}", Caption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+        if (remember != null)
+        {
+            remember.Location = new Point(margin, top);
+            dialog.Controls.Add(remember);
+            remember.Rescale();
+            top = remember.Bottom + margin;
+        }
+
+        var results = buttons == MessageBoxButtons.YesNo ? new[] { DialogResult.Yes, DialogResult.No }
+            : buttons == MessageBoxButtons.RetryCancel ? new[] { DialogResult.Retry, DialogResult.Cancel }
+            : buttons == MessageBoxButtons.OKCancel ? new[] { DialogResult.OK, DialogResult.Cancel }
+            : new[] { DialogResult.OK };
+        int buttonWidth = (width - 3 * margin) / 2;
+        int buttonHeight = Math.Max(28, (int)(30 * Program.Scale));
+        int left = width - margin;
+        foreach (var result in results.Reverse())
+        {
+            left -= buttonWidth;
+            var button = new Button { Text = result.ToString(), DialogResult = result, Bounds = new Rectangle(left, top, buttonWidth, buttonHeight) };
+            dialog.Controls.Add(button);
+            button.Rescale();
+            if (result == results[0]) dialog.AcceptButton = button;
+            if (result == results.Last()) dialog.CancelButton = button;
+            left -= margin;
+        }
+
+        dialog.ClientSize = new Size(width, top + buttonHeight + margin);
+        dialog.Controls.ApplyTheme();
+        if (remember != null) remember.ForeColor = ThemeEditor.FormsForeground;
+        AccountManager.SetDarkBar(dialog.Handle);
+        var choice = dialog.ShowDialog(owner?.Visible == true ? owner : null);
+        return choice == DialogResult.Cancel ? results.Last() : choice;
     }
 
     public static void ApplyTheme(this Control.ControlCollection Controls)

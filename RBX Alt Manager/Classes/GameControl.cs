@@ -69,7 +69,7 @@ namespace RBX_Alt_Manager.Classes
         {
             if (AccountManager.LastValidAccount == null)
             {
-                MessageBox.Show("Select a valid account then try again", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Utilities.ShowMessage("Select a valid account then try again", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 

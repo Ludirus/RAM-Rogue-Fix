@@ -130,59 +130,95 @@ namespace RBX_Alt_Manager
 
             if (!GetCSRFToken(out string Token)) return false;
 
-            RestRequest request = MakeRequest("/v1/authentication-ticket/", Method.Post).AddHeader("X-CSRF-TOKEN", Token).AddHeader("Referer", "https://www.roblox.com/games/4924922222/Brookhaven-RP");
+            return RequestTicket(Token, out Ticket, out _);
+        }
 
-            RestResponse response = AccountManager.AuthClient.Execute(request);
-
-            Parameter TicketHeader = response.Headers.FirstOrDefault(x => x.Name == "rbx-authentication-ticket");
-
-            if (TicketHeader != null)
+        private bool RequestTicket(string token, out string ticket, out string error)
+        {
+            ticket = string.Empty;
+            error = string.Empty;
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                Ticket = (string)TicketHeader.Value;
+                var response = SendTicketRequest(token);
+                ticket = Header(response, "rbx-authentication-ticket");
+                if (response.IsSuccessful && !string.IsNullOrWhiteSpace(ticket)) return true;
 
-                return true;
+                string replacement = Header(response, "x-csrf-token");
+                if (attempt == 0 && response.StatusCode == HttpStatusCode.Forbidden && !string.IsNullOrEmpty(replacement))
+                {
+                    token = replacement;
+                    continue;
+                }
+
+                if (attempt == 0 && TemporaryFailure(response))
+                {
+                    System.Threading.Thread.Sleep(750);
+                    continue;
+                }
+
+                error = TicketError(response);
             }
-
+            ticket = string.Empty;
             return false;
+        }
+
+        private RestResponse SendTicketRequest(string token = null)
+        {
+            var request = MakeRequest("v1/authentication-ticket/", Method.Post)
+                .AddHeader("Referer", "https://www.roblox.com/games/4924922222/Brookhaven-RP");
+            request.Timeout = 12000;
+            if (!string.IsNullOrEmpty(token)) request.AddHeader("X-CSRF-TOKEN", token);
+            return AccountManager.AuthClient.Execute(request);
+        }
+
+        private static string Header(RestResponse response, string name) =>
+            response.Headers?.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))?.Value?.ToString();
+
+        private static bool TemporaryFailure(RestResponse response) =>
+            (int)response.StatusCode == 0 || response.StatusCode == HttpStatusCode.RequestTimeout ||
+            (int)response.StatusCode >= 500 && (int)response.StatusCode <= 504;
+
+        private static string TicketError(RestResponse response)
+        {
+            Program.Logger.Warn($"[AuthenticationTicket] HTTP {(int)response.StatusCode}, {response.ResponseStatus}");
+            if (response.StatusCode == HttpStatusCode.Unauthorized) return "Roblox rejected this session. Sign in again.";
+            if ((int)response.StatusCode == 429) return "Roblox is limiting requests. Wait before trying again.";
+            if (TemporaryFailure(response)) return "Roblox could not be reached for a game ticket. Try again shortly.";
+            return $"Roblox did not issue a game ticket (HTTP {(int)response.StatusCode}). Try again.";
         }
 
         public bool GetCSRFToken(out string Result)
         {
-            RestRequest request = MakeRequest("v1/authentication-ticket/", Method.Post).AddHeader("Referer", "https://www.roblox.com/games/4924922222/Brookhaven-RP");
-
-            RestResponse response = AccountManager.AuthClient.Execute(request);
-
-            if (response.StatusCode != HttpStatusCode.Forbidden)
+            RestResponse response = SendTicketRequest();
+            if (TemporaryFailure(response))
             {
-                Result = $"[{(int)response.StatusCode} {response.StatusCode}] {response.Content}";
+                System.Threading.Thread.Sleep(750);
+                response = SendTicketRequest();
+            }
+
+            string Token = response.StatusCode == HttpStatusCode.Forbidden ? Header(response, "x-csrf-token") : null;
+            if (string.IsNullOrEmpty(Token))
+            {
+                Result = TicketError(response);
                 return false;
             }
 
-            Parameter result = response.Headers.FirstOrDefault(x => x.Name == "x-csrf-token");
-
-            string Token = string.Empty;
-
-            if (result != null)
-            {
-                Token = (string)result.Value;
-                LastUse = DateTime.Now;
-
-                AccountManager.LastValidAccount = this;
-                AccountManager.SaveAccounts();
-            }
+            LastUse = DateTime.Now;
+            AccountManager.LastValidAccount = this;
+            AccountManager.SaveAccounts();
 
             CSRFToken = Token;
             TokenSet = DateTime.Now;
             Result = Token;
 
-            return !string.IsNullOrEmpty(Result);
+            return true;
         }
 
         public bool CheckPin(bool Internal = false)
         {
             if (!GetCSRFToken(out _))
             {
-                if (!Internal) MessageBox.Show("Invalid Account Session!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!Internal) Utilities.ShowMessage("Invalid Account Session!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 
                 return false;
             }
@@ -201,7 +237,7 @@ namespace RBX_Alt_Manager
                 if (!pinInfo["isEnabled"].Value<bool>() || (pinInfo["unlockedUntil"].Type != JTokenType.Null && pinInfo["unlockedUntil"].Value<int>() > 0)) return true;
             }
 
-            if (!Internal) MessageBox.Show("Pin required!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!Internal) Utilities.ShowMessage("Pin required!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 
             return false;
         }
@@ -230,7 +266,7 @@ namespace RBX_Alt_Manager
 
                 if (PinUnlocked > DateTime.Now)
                 {
-                    MessageBox.Show("Pin unlocked for 5 minutes", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Utilities.ShowMessage("Pin unlocked for 5 minutes", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
                     return true;
                 }
@@ -336,14 +372,14 @@ namespace RBX_Alt_Manager
                     AccountManager.SaveAccounts();
                 }
                 else
-                    MessageBox.Show("An error occured while changing passwords, you will need to re-login with your new password!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Utilities.ShowMessage("An error occured while changing passwords, you will need to re-login with your new password!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 
-                MessageBox.Show("Password changed!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Utilities.ShowMessage("Password changed!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
                 return true;
             }
 
-            MessageBox.Show("Failed to change password!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Utilities.ShowMessage("Failed to change password!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 
             return false;
         }
@@ -364,12 +400,12 @@ namespace RBX_Alt_Manager
 
             if (response.IsSuccessful && response.StatusCode == HttpStatusCode.OK)
             {
-                MessageBox.Show("Email changed!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Utilities.ShowMessage("Email changed!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
                 return true;
             }
 
-            MessageBox.Show("Failed to change email, maybe your password is incorrect!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Utilities.ShowMessage("Failed to change email, maybe your password is incorrect!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 
             return false;
         }
@@ -396,14 +432,14 @@ namespace RBX_Alt_Manager
                     AccountManager.SaveAccounts(true);
                 }
                 else if (!Internal)
-                    MessageBox.Show("An error occured, you will need to re-login!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Utilities.ShowMessage("An error occured, you will need to re-login!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 
-                if (!Internal) MessageBox.Show("Signed out of all other sessions!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (!Internal) Utilities.ShowMessage("Signed out of all other sessions!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
                 return true;
             }
 
-            if (!Internal) MessageBox.Show("Failed to log out of other sessions!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!Internal) Utilities.ShowMessage("Failed to log out of other sessions!", "Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
 
             return false;
         }
@@ -528,12 +564,12 @@ namespace RBX_Alt_Manager
 
             try { ClientSettingsPatcher.PatchSettings(); } catch (Exception Ex) { Program.Logger.Error($"Failed to patch ClientAppSettings: {Ex}"); }
 
-            if (!GetCSRFToken(out string Token)) return $"ERROR: Account Session Expired, re-add the account or try again. (Invalid X-CSRF-Token)\n{Token}";
+            if (!GetCSRFToken(out string Token)) return $"ERROR: {Token}";
 
             if (AccountManager.ShuffleJobID && string.IsNullOrEmpty(JobID))
                 JobID = await Utilities.GetRandomJobId(PlaceID);
 
-            if (GetAuthTicket(out string Ticket))
+            if (RequestTicket(Token, out string Ticket, out string ticketError))
             {
                 if (AccountManager.General.Get<bool>("AutoCloseLastProcess"))
                 {
@@ -679,7 +715,7 @@ namespace RBX_Alt_Manager
                         }
                         catch (Exception x)
                         {
-                            Utilities.InvokeIfRequired(AccountManager.Instance, () => MessageBox.Show($"ERROR: Failed to launch Roblox! Try re-installing Roblox.\n\n{x.Message}{x.StackTrace}", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error));
+                            Utilities.InvokeIfRequired(AccountManager.Instance, () => Utilities.ShowMessage($"ERROR: Failed to launch Roblox! Try re-installing Roblox.\n\n{x.Message}{x.StackTrace}", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error));
                             AccountManager.Instance.CancelLaunching();
                             AccountManager.Instance.NextAccount();
                         }
@@ -689,7 +725,7 @@ namespace RBX_Alt_Manager
                 }
             }
             else
-                return "ERROR: Invalid Authentication Ticket, re-add the account or try again\n(Failed to get Authentication Ticket, Roblox has probably signed you out)";
+                return $"ERROR: {ticketError}";
         }
 
         public async void AdjustWindowPosition()
@@ -735,10 +771,7 @@ namespace RBX_Alt_Manager
         {
             Successful = false;
 
-            if (!GetCSRFToken(out string Token)) return $"ERROR: Account Session Expired, re-add the account or try again. (Invalid X-CSRF-Token)\n{Token}";
-
-            if (string.IsNullOrEmpty(Token))
-                return "ERROR: Account Session Expired, re-add the account or try again. (Invalid X-CSRF-Token)";
+            if (!GetCSRFToken(out string Token)) return $"ERROR: {Token}";
 
             RestRequest request = MakeRequest("v1/join-game-instance", Method.Post).AddHeader("Content-Type", "application/json").AddJsonBody(new { gameId = JobID, placeId = PlaceID });
 

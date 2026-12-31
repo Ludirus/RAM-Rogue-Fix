@@ -144,7 +144,7 @@ namespace RBX_Alt_Manager
                     if (!Utilities.YesNoPrompt("Rogue Account Manager", "RAM has detected you have a monitor larger than average", $"Would you like to keep the WindowScale setting of {Program.Scale:F2}?", false))
                         General.Set("WindowScale", "1.0");
                     else
-                        MessageBox.Show("In case the font scaling is incorrect, open RAMSettings.ini and change \"ScaleFonts=true\" to \"ScaleFonts=false\" without the quotes.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        Utilities.ShowMessage("In case the font scaling is incorrect, open RAMSettings.ini and change \"ScaleFonts=true\" to \"ScaleFonts=false\" without the quotes.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             if (!General.Exists("ScaleFonts")) General.Set("ScaleFonts", "true");
             if (!General.Exists("AutoCookieRefresh")) General.Set("AutoCookieRefresh", "true");
@@ -187,7 +187,6 @@ namespace RBX_Alt_Manager
 
             AccountsView.SetObjects(AccountsList);
 
-            Icon = ThemeEditor.UseDarkTopBar ? Properties.Resources.team_KX4_icon_white : Properties.Resources.team_KX4_icon;
 
             AccountsView.UnfocusedHighlightBackgroundColor = Color.FromArgb(0, 150, 215);
             AccountsView.UnfocusedHighlightForegroundColor = Color.FromArgb(240, 240, 240);
@@ -314,7 +313,7 @@ namespace RBX_Alt_Manager
                         {
                             File.WriteAllBytes(SaveFilePath + ".bak", Data);
 
-                            MessageBox.Show($"Failed to load accounts!\nA backup file was created in case the data can be recovered.\n\n{e.Message}");
+                            Utilities.ShowMessage($"Failed to load accounts!\nA backup file was created in case the data can be recovered.\n\n{e.Message}");
                         }
                     }
             }
@@ -325,7 +324,7 @@ namespace RBX_Alt_Manager
             {
                 var Header = new ReadOnlySpan<byte>(BackupData, 0, Cryptography.RAMHeader.Length);
 
-                if (Header.SequenceEqual(Cryptography.RAMHeader) && MessageBox.Show("The existing backup file is password-locked, would you like to attempt to load it?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                if (Header.SequenceEqual(Cryptography.RAMHeader) && Utilities.ShowMessage("The existing backup file is password-locked, would you like to attempt to load it?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                 {
                     if (File.Exists(SaveFilePath))
                     {
@@ -341,7 +340,7 @@ namespace RBX_Alt_Manager
                     return;
                 }
 
-                if (MessageBox.Show("No accounts were loaded but there is a backup file, would you like to load the backup file?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation) == DialogResult.Yes)
+                if (Utilities.ShowMessage("No accounts were loaded but there is a backup file, would you like to load the backup file?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Exclamation) == DialogResult.Yes)
                 {
                     try
                     {
@@ -352,7 +351,7 @@ namespace RBX_Alt_Manager
                     catch
                     {
                         try { AccountsList = JsonConvert.DeserializeObject<List<Account>>(Encoding.UTF8.GetString(BackupData)); }
-                        catch { MessageBox.Show("Failed to load backup file!", "Rogue Account Manager", MessageBoxButtons.OKCancel, MessageBoxIcon.Error); }
+                        catch { Utilities.ShowMessage("Failed to load backup file!", "Rogue Account Manager", MessageBoxButtons.OKCancel, MessageBoxIcon.Error); }
                     }
                 }
             }
@@ -474,7 +473,7 @@ namespace RBX_Alt_Manager
             }
             catch (Exception exception)
             {
-                MessageBox.Show($"Incorrect Password!\n\n{exception.Message}", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Utilities.ShowMessage($"Incorrect Password!\n\n{exception.Message}", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally { PasswordTextBox.Text = string.Empty; PasswordTextBox.Focus(); }
         }
@@ -500,7 +499,7 @@ namespace RBX_Alt_Manager
         {
             if (PasswordSelectionTB.Text.Length < 4)
             {
-                MessageBox.Show("Invalid password, your password must contain 4 or more characters", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Utilities.ShowMessage("Invalid password, your password must contain 4 or more characters", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -512,7 +511,7 @@ namespace RBX_Alt_Manager
             {
                 LastHash = new ReadOnlyMemory<byte>(PasswordHash.ToArray());
                 PasswordSelectionTB.Text = string.Empty;
-                MessageBox.Show("Please confirm your password.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+                Utilities.ShowMessage("Please confirm your password.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
             }
             else
             {
@@ -526,7 +525,7 @@ namespace RBX_Alt_Manager
                     LastHash = null;
                 }
                 else
-                    MessageBox.Show("You have entered the wrong password, please try again.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Utilities.ShowMessage("You have entered the wrong password, please try again.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -618,32 +617,33 @@ namespace RBX_Alt_Manager
 
         public static string ShowDialog(string text, string caption, string defaultText = "", bool big = false) // tbh pasted from stackoverflow
         {
-            Form prompt = new Form()
+            using var prompt = new Form
             {
-                Width = 340,
-                Height = big ? 420 : 125,
+                ClientSize = new Size(340, big ? 360 : 106),
                 FormBorderStyle = FormBorderStyle.FixedDialog,
                 MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false,
+                ShowIcon = false,
                 Text = caption,
-                StartPosition = FormStartPosition.CenterScreen
+                StartPosition = FormStartPosition.CenterParent,
+                BackColor = ThemeEditor.FormsBackground,
+                ForeColor = ThemeEditor.FormsForeground
             };
 
-            Label textLabel = new Label() { Left = 15, Top = 10, Text = text, AutoSize = true };
-            Control textBox;
-            Button confirmation = new Button() { Text = "OK", Left = 15, Width = 100, Top = big ? 350 : 50, DialogResult = DialogResult.OK };
+            var label = new Label { Left = 15, Top = 12, Text = text, AutoSize = true };
+            Control input = big ? (Control)new RichTextBox { DetectUrls = false } : new TextBox();
+            input.Text = defaultText;
+            input.Bounds = new Rectangle(15, 34, 310, big ? 270 : 22);
+            var confirmation = new Button { Text = "OK", Left = 229, Width = 96, Top = big ? 318 : 68, Height = 26, DialogResult = DialogResult.OK };
 
-            if (big) textBox = new RichTextBox() { Left = 15, Top = 15 + textLabel.Size.Height, Width = 295, Height = 330 - textLabel.Size.Height, Text = defaultText };
-            else textBox = new TextBox() { Left = 15, Top = 25, Width = 295, Text = defaultText };
-
-            confirmation.Click += (sender, e) => { prompt.Close(); };
-            prompt.Controls.Add(textBox);
-            prompt.Controls.Add(confirmation);
-            prompt.Controls.Add(textLabel);
+            prompt.Controls.AddRange(new[] { input, confirmation, label });
             if (!big) prompt.AcceptButton = confirmation;
-
+            prompt.Controls.ApplyTheme();
             prompt.Rescale();
+            SetDarkBar(prompt.Handle);
 
-            return prompt.ShowDialog() == DialogResult.OK ? textBox.Text : "/UC";
+            return prompt.ShowDialog(Instance) == DialogResult.OK ? input.Text : "/UC";
         }
 
         private void AccountManager_Load(object sender, EventArgs e)
@@ -766,7 +766,7 @@ namespace RBX_Alt_Manager
                     AltManagerWS.Run();
                 }
             }
-            catch (Exception x) { MessageBox.Show($"Failed to start webserver!\n\n{x}", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception x) { Utilities.ShowMessage($"Failed to start webserver!\n\n{x}", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Error); }
 
             Task.Run(() =>
             {
@@ -818,6 +818,7 @@ namespace RBX_Alt_Manager
 
         public void ApplyTheme()
         {
+            Icon = ThemeEditor.FormsBackground.GetBrightness() < 0.5f ? Properties.Resources.team_KX4_icon_white : Properties.Resources.team_KX4_icon;
             BackColor = ThemeEditor.FormsBackground;
             ForeColor = ThemeEditor.FormsForeground;
 
@@ -1162,7 +1163,7 @@ namespace RBX_Alt_Manager
         private void AccountManager_Shown(object sender, EventArgs e)
         {
             if (!UpdateMultiRoblox() && !General.Get<bool>("HideRbxAlert"))
-                MessageBox.Show("WARNING: Roblox is currently running, multi roblox will not work until you restart the account manager with roblox closed.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Utilities.ShowMessage("WARNING: Roblox is currently running, multi roblox will not work until you restart the account manager with roblox closed.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             Utilities.EnsureStartMenuShortcut();
 
@@ -1196,7 +1197,7 @@ namespace RBX_Alt_Manager
         {
             if (AccountsView.SelectedObjects.Count > 1)
             {
-                DialogResult result = MessageBox.Show($"Are you sure you want to remove {AccountsView.SelectedObjects.Count} accounts?", "Remove Accounts", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                DialogResult result = Utilities.ShowMessage($"Are you sure you want to remove {AccountsView.SelectedObjects.Count} accounts?", "Remove Accounts", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
 
                 if (result == DialogResult.Yes)
                 {
@@ -1210,7 +1211,7 @@ namespace RBX_Alt_Manager
             }
             else if (SelectedAccount != null)
             {
-                DialogResult result = MessageBox.Show($"Are you sure you want to remove {SelectedAccount.Username}?", "Remove Account", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                DialogResult result = Utilities.ShowMessage($"Are you sure you want to remove {SelectedAccount.Username}?", "Remove Account", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
 
                 if (result == DialogResult.Yes)
                 {
@@ -1235,7 +1236,7 @@ namespace RBX_Alt_Manager
             {
                 Program.Logger.Error($"[Add_Click] An error was encountered attempting to login: {x}");
 
-                MessageBox.Show(x.Message, "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Utilities.ShowMessage(x.Message, "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
 
             Add.Enabled = true;
@@ -1243,7 +1244,7 @@ namespace RBX_Alt_Manager
 
         private void DownloadProgressBar_Click(object sender, EventArgs e)
         {
-            MessageBox.Show("Chromium is currently being installed. Please try again when the download finishes.", "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Utilities.ShowMessage("Chromium is currently being installed. Please try again when the download finishes.", "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void DLChromiumLabel_Click(object sender, EventArgs e) => DownloadProgressBar_Click(sender, e);
@@ -1295,7 +1296,7 @@ namespace RBX_Alt_Manager
             catch (Exception ex)
             {
                 Program.Logger.Warn($"[UserPass] {Text}: {ex.GetType().Name}");
-                if (!IsDisposed) MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (!IsDisposed) Utilities.ShowMessage(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
@@ -1389,7 +1390,7 @@ namespace RBX_Alt_Manager
                     string res = await SelectedAccount.JoinServer(PlaceId, VIPServer ? JobID.Text.Substring(4) : JobID.Text, false, VIPServer);
 
                     if (!res.Contains("Success"))
-                        MessageBox.Show(res);
+                        Utilities.ShowMessage(res);
                 }
             }).Start();
         }
@@ -1398,7 +1399,7 @@ namespace RBX_Alt_Manager
         {
             if (!GetUserID(UserID.Text, out long UserId, out var Response))
             {
-                MessageBox.Show($"[{Response.StatusCode} {Response.StatusDescription}] Failed to get UserId: {Response.Content}");
+                Utilities.ShowMessage($"[{Response.StatusCode} {Response.StatusDescription}] Failed to get UserId: {Response.Content}");
                 return;
             }
     
@@ -1418,14 +1419,14 @@ namespace RBX_Alt_Manager
                 string res = await SelectedAccount.JoinServer(UserId, "", true);
 
                 if (!res.Contains("Success"))
-                    MessageBox.Show(res);
+                    Utilities.ShowMessage(res);
             }
         }
 
         private void ServerList_Click(object sender, EventArgs e)
         {
             if (AccountsList.Count == 0 || LastValidAccount == null)
-                MessageBox.Show("Some features may not work unless there is a valid account", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Utilities.ShowMessage("Some features may not work unless there is a valid account", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             if (ServerListForm.Visible)
             {
@@ -1457,7 +1458,7 @@ namespace RBX_Alt_Manager
         {
             if (AccountsView.SelectedObjects.Count > 1)
             {
-                DialogResult result = MessageBox.Show($"Are you sure you want to remove {AccountsView.SelectedObjects.Count} accounts?", "Remove Accounts", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                DialogResult result = Utilities.ShowMessage($"Are you sure you want to remove {AccountsView.SelectedObjects.Count} accounts?", "Remove Accounts", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
 
                 if (result == DialogResult.Yes)
                 {
@@ -1470,7 +1471,7 @@ namespace RBX_Alt_Manager
             }
             else if (SelectedAccount != null)
             {
-                DialogResult result = MessageBox.Show($"Are you sure you want to remove {SelectedAccount.Username}?", "Remove Account", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                DialogResult result = Utilities.ShowMessage($"Are you sure you want to remove {SelectedAccount.Username}?", "Remove Account", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
 
                 if (result == DialogResult.Yes)
                 {
@@ -1504,7 +1505,7 @@ namespace RBX_Alt_Manager
         {
             if (SelectedAccount == null)
             {
-                MessageBox.Show("No Account Selected!");
+                Utilities.ShowMessage("No Account Selected!");
                 return;
             }
 
@@ -1756,7 +1757,7 @@ namespace RBX_Alt_Manager
                     if (account.Fields.ContainsKey("SavedPlaceId") || account.Fields.ContainsKey("SavedJobId"))
                         HasSaved.Add(account);
 
-                if (HasSaved.Count > 0 && MessageBox.Show($"Are you sure you want to remove {HasSaved.Count} saved Place Ids?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.OK)
+                if (HasSaved.Count > 0 && Utilities.ShowMessage($"Are you sure you want to remove {HasSaved.Count} saved Place Ids?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.OK)
                     foreach (Account account in HasSaved)
                     {
                         account.RemoveField("SavedPlaceId");
@@ -1813,7 +1814,7 @@ namespace RBX_Alt_Manager
 
         private void sortAlphabeticallyToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            DialogResult result = MessageBox.Show($"Are you sure you want to sort every account alphabetically?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            DialogResult result = Utilities.ShowMessage($"Are you sure you want to sort every account alphabetically?", "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
 
             if (result == DialogResult.Yes)
             {
@@ -1836,7 +1837,7 @@ namespace RBX_Alt_Manager
 
             string Code = ShowDialog("Code", "Quick Log In");
 
-            if (Code.Length != 6) { MessageBox.Show("Quick Log In codes requires 6 characters", "Quick Log In", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (Code.Length != 6) { Utilities.ShowMessage("Quick Log In codes requires 6 characters", "Quick Log In", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
 
             await SelectedAccount.QuickLogIn(Code);
         }
@@ -1930,10 +1931,10 @@ namespace RBX_Alt_Manager
         }
 
         private void infoToolStripMenuItem1_Click(object sender, EventArgs e) =>
-            MessageBox.Show("Rogue Account Manager (based on Roblox Account Manager by ic3w0lf) under the GNU GPLv3 license.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Utilities.ShowMessage("Rogue Account Manager (based on Roblox Account Manager by ic3w0lf) under the GNU GPLv3 license.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
         private void groupsToolStripMenuItem_Click(object sender, EventArgs e) =>
-            MessageBox.Show("Groups can be sorted by naming them a number then whatever you want.\nFor example: You can put Group Apple on top by naming it '001 Apple' or '1Apple'.\nThe numbers will be hidden from the name but will be correctly sorted depending on the number.\nAccounts can also be dragged into groups.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Utilities.ShowMessage("Groups can be sorted by naming them a number then whatever you want.\nFor example: You can put Group Apple on top by naming it '001 Apple' or '1Apple'.\nThe numbers will be hidden from the name but will be correctly sorted depending on the number.\nAccounts can also be dragged into groups.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
         private void ImportFolderButton_Click(object sender, EventArgs e)
         {
@@ -1951,7 +1952,7 @@ namespace RBX_Alt_Manager
 
             if (string.Equals(selectedDir, currentDir, StringComparison.OrdinalIgnoreCase))
             {
-                MessageBox.Show("Select a different folder than the current Rogue Account Manager folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Utilities.ShowMessage("Select a different folder than the current Rogue Account Manager folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -1980,7 +1981,7 @@ namespace RBX_Alt_Manager
 
             if (accountFile == null && !hasCompanion)
             {
-                MessageBox.Show("No AccountData.json or compatible data files were found in the selected folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Utilities.ShowMessage("No AccountData.json or compatible data files were found in the selected folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -2013,7 +2014,7 @@ namespace RBX_Alt_Manager
                         }
                         catch
                         {
-                            MessageBox.Show("Incorrect password, please try again.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            Utilities.ShowMessage("Incorrect password, please try again.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         }
                     }
 
@@ -2038,7 +2039,7 @@ namespace RBX_Alt_Manager
                         }
                         catch
                         {
-                            MessageBox.Show("Failed to read AccountData.json from the selected folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                            Utilities.ShowMessage("Failed to read AccountData.json from the selected folder.", "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Error);
                             return;
                         }
                     }
@@ -2119,7 +2120,7 @@ namespace RBX_Alt_Manager
             if (copiedFiles > 0) summary += $", and copied {copiedFiles} data file(s)";
             summary += ".";
 
-            MessageBox.Show(summary, "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Utilities.ShowMessage(summary, "Import Old Data", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private static string PromptPasswordDialog(string caption, string promptText)
