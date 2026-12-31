@@ -259,16 +259,24 @@ namespace RBX_Alt_Manager.Classes
             }
         }
 
+        private static readonly System.Threading.SemaphoreSlim LoginLock = new System.Threading.SemaphoreSlim(1, 1);
+
         public async Task Login(string Username = "", string Password = "", string[] Arguments = null)
+        {
+            if (!await LoginLock.WaitAsync(0).ConfigureAwait(false))
+                throw new InvalidOperationException("Finish the current login before opening another.");
+
+            try { await SignInAsync(Username, Password, Arguments).ConfigureAwait(false); }
+            finally { LoginLock.Release(); }
+        }
+
+        private async Task SignInAsync(string Username, string Password, string[] Arguments)
         {
             bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
             bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
             string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
             string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
-            string profile = Path.Combine(ChromiumInstaller.ProfilesDir, $"_login_{Guid.NewGuid():N}");
-
-            if (!persistent)
-                WipeDirectory(profile);
+            string profile = Path.Combine(ChromiumInstaller.ProfilesDir, persistent ? "_login" : $"_login_{Guid.NewGuid():N}");
 
             BrowserConfig config = LoadBrowserConfig();
             List<string> loginArguments = Arguments?.ToList() ?? new List<string>();
@@ -315,13 +323,10 @@ namespace RBX_Alt_Manager.Classes
                         await cdp.EvalAsync(preScript).ConfigureAwait(false);
                 }
 
-                await cdp.NavigateAsync(RobloxLoginUrl).ConfigureAwait(false);
-
-                if (!string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password))
-                {
-                    if (await cdp.WaitForSelectorAsync("#login-username", 40).ConfigureAwait(false))
-                        await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
-                }
+                bool userPass = !string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password);
+                await OpenLoginPageAsync(cdp, browserProcess, userPass).ConfigureAwait(false);
+                if (userPass)
+                    await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
 
                 if (config?.PostNavigateScripts != null)
                 {
@@ -354,10 +359,11 @@ namespace RBX_Alt_Manager.Classes
                     }
                     catch { }
 
-                    string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
+                    if (tick % 4 == 0)
+                        CheckLoginStatus(await cdp.LoginPageStatusAsync().ConfigureAwait(false));
 
-                    if (!string.IsNullOrEmpty(fieldPass))
-                        typedPassword = fieldPass;
+                    string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(fieldPass)) typedPassword = fieldPass;
 
                     await Task.Delay(LoginPollMs).ConfigureAwait(false);
                 }
@@ -365,29 +371,23 @@ namespace RBX_Alt_Manager.Classes
                 await cdp.CloseBrowserAsync().ConfigureAwait(false);
                 await WaitForExitOrKillAsync(browserProcess, 5000).ConfigureAwait(false);
 
-                if (!string.IsNullOrEmpty(capturedCookie))
+                if (string.IsNullOrEmpty(capturedCookie))
                 {
-                    string passwordToSave = string.Empty;
-
-                    if (AccountManager.General.Get<bool>("SavePasswords"))
-                    {
-                        string candidate = !string.IsNullOrEmpty(typedPassword) ? typedPassword : Password;
-
-                        if (!string.IsNullOrEmpty(candidate))
-                        {
-                            Account probe = new Account(capturedCookie);
-
-                            if (probe.Valid && loginUser.HasValue && loginUser.Value.Id == probe.UserID)
-                                passwordToSave = candidate;
-                        }
-                    }
-
-                    Account added = null;
-                    AccountManager.Instance.InvokeIfRequired(() => added = AccountManager.AddAccount(capturedCookie, passwordToSave));
-                    if (added == null) throw new InvalidOperationException("Roblox did not confirm the account. Try adding it again.");
+                    if (userPass) throw new InvalidOperationException("Sign-in ended before Roblox returned a session.");
+                    return;
                 }
-                else if (!string.IsNullOrEmpty(Username))
-                    throw new InvalidOperationException("The Chromium sign-in ended before a session was available.");
+
+                var account = new Account(capturedCookie, remember: false);
+                if (!account.Valid || account.UserID <= 0 || string.IsNullOrWhiteSpace(account.Username))
+                    throw new InvalidOperationException("Roblox could not confirm this session. Try again shortly.");
+
+                ValidateLoginIdentity(account.UserID, loginUser?.Id, userPass);
+
+                string passwordToSave = string.Empty;
+                if (loginUser.HasValue && AccountManager.General.Get<bool>("SavePasswords"))
+                    passwordToSave = string.IsNullOrEmpty(typedPassword) ? Password : typedPassword;
+
+                AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(account, passwordToSave));
             }
             finally
             {
@@ -397,6 +397,61 @@ namespace RBX_Alt_Manager.Classes
                 if (!persistent)
                     WipeDirectory(profile);
             }
+        }
+
+        private static void ValidateLoginIdentity(long accountId, long? loginId, bool userPass)
+        {
+            if (loginId.HasValue && loginId.Value != accountId)
+                throw new InvalidOperationException("The session belongs to a different account. Try signing in again.");
+            if (userPass && !loginId.HasValue)
+                throw new InvalidOperationException("The browser could not confirm the signed-in account. Try adding it manually.");
+        }
+
+        private static async Task OpenLoginPageAsync(CdpClient cdp, Process process, bool userPass)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                bool navigationFailed = false;
+                try { await cdp.NavigateAsync(RobloxLoginUrl).ConfigureAwait(false); }
+                catch (Exception ex) when (ex.Message.StartsWith("The page did not load:", StringComparison.Ordinal))
+                {
+                    navigationFailed = !ex.Message.Contains("net::ERR_ABORTED");
+                }
+
+                for (int i = 0; i < 40; i++)
+                {
+                    if (process.HasExited) throw new InvalidOperationException("Chromium closed before login.");
+                    int status = await cdp.LoginPageStatusAsync().ConfigureAwait(false);
+                    if (status >= 500 && status <= 504 && attempt == 0)
+                    {
+                        Program.Logger.Warn($"[Login] Roblox login unavailable (HTTP {status}). Waiting before retrying.");
+                        await Task.Delay(15000).ConfigureAwait(false);
+                        break;
+                    }
+
+                    CheckLoginStatus(status);
+                    if (navigationFailed && i >= 2) throw new LoginPageException("Could not reach the Roblox login page. Try again later.");
+                    if (await cdp.WaitForSelectorAsync("#login-username", 1).ConfigureAwait(false)) return;
+                    if (i == 39)
+                    {
+                        if (!userPass) return;
+                        throw new LoginPageException("The Roblox sign-in form did not load. Try again later.");
+                    }
+                    await Task.Delay(300).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private static void CheckLoginStatus(int status)
+        {
+            if (status == 429) throw new LoginPageException("Roblox is limiting login requests. Wait before trying again.");
+            if (status >= 500) throw new LoginPageException("Roblox login is temporarily unavailable. Try again later.");
+            if (status >= 400) throw new LoginPageException($"Roblox returned HTTP {status} opening the login page.");
+        }
+
+        internal sealed class LoginPageException : Exception
+        {
+            public LoginPageException(string message) : base(message) { }
         }
 
         public static void CreateGrid(Vector2 Size)

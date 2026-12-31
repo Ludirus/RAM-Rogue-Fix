@@ -292,7 +292,7 @@ namespace RBX_Alt_Manager.Classes
 
         public async Task<string> GetRoblosecurityAsync(CancellationToken cancellationToken = default)
         {
-            JToken result = await SendAsync("Network.getAllCookies", new { }, cancellationToken).ConfigureAwait(false);
+            JToken result = await SendAsync("Network.getCookies", new { urls = new[] { "https://www.roblox.com/" } }, cancellationToken).ConfigureAwait(false);
             JArray cookies = result["cookies"] as JArray;
 
             if (cookies == null)
@@ -310,6 +310,20 @@ namespace RBX_Alt_Manager.Classes
             }
 
             return null;
+        }
+
+        public async Task<int> LoginPageStatusAsync()
+        {
+            var status = await EvalAsync(@"(function () {
+                var entry = performance.getEntriesByType('navigation')[0];
+                var code = entry && entry.responseStatus || 0;
+                if (code >= 400 && code < 500) return code;
+                var text = (document.body && document.body.innerText || '').trim().toLowerCase();
+                if (text === 'priority shed') return 503;
+                if (text.indexOf('upstream connect error') === 0) return 504;
+                return code;
+            })()").ConfigureAwait(false);
+            return status?.Value<int>() ?? 0;
         }
 
         public async Task<bool> WaitForSelectorAsync(string selector, int attempts = 40, CancellationToken cancellationToken = default)

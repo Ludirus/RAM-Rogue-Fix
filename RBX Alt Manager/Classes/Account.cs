@@ -88,13 +88,14 @@ namespace RBX_Alt_Manager
 
         public Account() { }
 
-        public Account(string Cookie, string AccountJSON = null)
+        public Account(string Cookie, string AccountJSON = null, bool remember = true)
         {
             SecurityToken = Cookie;
             
             AccountJSON ??= AccountManager.MainClient.Execute(MakeRequest("my/account/json", Method.Get)).Content;
 
-            if (!string.IsNullOrEmpty(AccountJSON) && Utilities.TryParseJson(AccountJSON, out AccountJson Data))
+            if (!string.IsNullOrEmpty(AccountJSON) && Utilities.TryParseJson(AccountJSON, out AccountJson Data) &&
+                Data != null && Data.UserId > 0 && !string.IsNullOrWhiteSpace(Data.Name))
             {
                 Username = Data.Name;
                 UserID = Data.UserId;
@@ -103,7 +104,7 @@ namespace RBX_Alt_Manager
 
                 LastUse = DateTime.Now;
 
-                AccountManager.LastValidAccount = this;
+                if (remember) AccountManager.LastValidAccount = this;
                 return;
             }
 
@@ -118,7 +119,7 @@ namespace RBX_Alt_Manager
 
                 LastUse = DateTime.Now;
 
-                AccountManager.LastValidAccount = this;
+                if (remember) AccountManager.LastValidAccount = this;
             }
         }
 

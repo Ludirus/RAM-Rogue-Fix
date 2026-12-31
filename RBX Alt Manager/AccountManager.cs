@@ -585,31 +585,34 @@ namespace RBX_Alt_Manager
 
         public static Account AddAccount(string SecurityToken, string Password = "", string AccountJSON = null)
         {
-            Account account = new Account(SecurityToken, AccountJSON);
+            return AddAccount(new Account(SecurityToken, AccountJSON), Password);
+        }
 
+        internal static Account AddAccount(Account account, string Password)
+        {
             if (account.Valid)
             {
-                account.Password = Password;
 
                 Account exists = AccountsList.AsReadOnly().FirstOrDefault(acc => acc.UserID == account.UserID);
 
                 if (exists != null)
                 {
+                    exists.SecurityToken = account.SecurityToken;
                     account = exists;
-
-                    exists.SecurityToken = SecurityToken;
-                    exists.Password = Password;
+                    if (!string.IsNullOrEmpty(Password)) exists.Password = Password;
                     exists.LastUse = DateTime.Now;
 
                     Instance.RefreshView(exists);
                 }
                 else
                 {
+                    if (!string.IsNullOrEmpty(Password)) account.Password = Password;
                     AccountsList.Add(account);
 
                     Instance.RefreshView(account);
                 }
 
+                LastValidAccount = account;
                 SaveAccounts(true);
 
                 return account;
@@ -1289,6 +1292,9 @@ namespace RBX_Alt_Manager
             var lines = input.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
             string previousTitle = Text;
+            var failures = new List<string>();
+            int added = 0;
+            bool startedLogin = false;
             bulkUserPassToolStripMenuItem.Enabled = false;
             Add.Enabled = false;
             try
@@ -1298,17 +1304,33 @@ namespace RBX_Alt_Manager
                     Text = $"{title} ({i + 1}/{lines.Length})";
                     int separator = lines[i].IndexOf(':');
                     if (separator < 1 || separator == lines[i].Length - 1 || string.IsNullOrWhiteSpace(lines[i].Substring(0, separator)))
-                        throw new FormatException($"Entry {i + 1} needs a username and password.");
+                    {
+                        failures.Add($"Entry {i + 1} needs a username and password.");
+                        continue;
+                    }
 
-                    if (i > 0) await Task.Delay(UserPassLoginGapMs);
+                    if (startedLogin) await Task.Delay(UserPassLoginGapMs);
                     if (IsDisposed || Disposing) return;
-                    await new AccountBrowser().Login(lines[i].Substring(0, separator).Trim(), lines[i].Substring(separator + 1));
+                    startedLogin = true;
+                    try
+                    {
+                        await new AccountBrowser().Login(lines[i].Substring(0, separator).Trim(), lines[i].Substring(separator + 1));
+                        added++;
+                    }
+                    catch (AccountBrowser.LoginPageException ex)
+                    {
+                        failures.Add($"Stopped at entry {i + 1}. {ex.Message}");
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        Program.Logger.Warn($"[UserPass] Entry {i + 1}: {ex.GetType().Name}");
+                        failures.Add($"Entry {i + 1} could not be added. {ex.Message}");
+                    }
                 }
-            }
-            catch (Exception ex)
-            {
-                Program.Logger.Warn($"[UserPass] {Text}: {ex.GetType().Name}");
-                if (!IsDisposed) Utilities.ShowMessage(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+                if (!IsDisposed && failures.Count > 0)
+                    Utilities.ShowMessage(this, $"Added {added} of {lines.Length} accounts.\n\n{string.Join("\n", failures)}", title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
