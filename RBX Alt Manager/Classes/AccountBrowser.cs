@@ -322,8 +322,15 @@ namespace RBX_Alt_Manager.Classes
 
                 bool userPass = !string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password);
                 bool formReady = await OpenLoginPageAsync(cdp, browserProcess, userPass).ConfigureAwait(false);
-                if (userPass && formReady && !await cdp.FillLoginAsync(Username, Password).ConfigureAwait(false))
-                    throw new LoginPageException("Chromium could not fill the login form. Try Add Account manually.");
+                if (userPass && formReady)
+                {
+                    var result = await cdp.FillLoginAsync(Username, Password).ConfigureAwait(false);
+                    if (result == CdpClient.LoginFormResult.Unavailable)
+                        throw new LoginPageException("The Roblox sign-in fields did not become available. Try Add Account manually.");
+                    formReady = result == CdpClient.LoginFormResult.Submitted;
+                }
+                if (userPass && !formReady)
+                    AccountManager.Instance?.InvokeIfRequired(() => AccountManager.Instance.Text = "Finish sign-in in Chromium");
 
                 if (config?.PostNavigateScripts != null)
                 {
@@ -333,7 +340,7 @@ namespace RBX_Alt_Manager.Classes
 
                 string typedPassword = null;
                 string capturedCookie = null;
-                bool verificationPending = !formReady;
+                bool verificationPending = false;
                 bool verificationFailed = false;
                 (long Id, string Name)? loginUser = null;
 

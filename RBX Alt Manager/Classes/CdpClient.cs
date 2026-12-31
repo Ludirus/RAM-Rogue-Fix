@@ -334,7 +334,9 @@ namespace RBX_Alt_Manager.Classes
             return false;
         }
 
-        public async Task<bool> FillLoginAsync(string username, string password, CancellationToken cancellationToken = default)
+        internal enum LoginFormResult { Submitted, WaitingForUser, Unavailable }
+
+        public async Task<LoginFormResult> FillLoginAsync(string username, string password, CancellationToken cancellationToken = default)
         {
             int streak = 0;
             bool filledOnce = false;
@@ -342,67 +344,24 @@ namespace RBX_Alt_Manager.Classes
             for (int attempt = 0; attempt < 60; attempt++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (attempt > 0) await Task.Delay(300, cancellationToken).ConfigureAwait(false);
 
-                if (attempt > 0)
-                    await Task.Delay(300, cancellationToken).ConfigureAwait(false);
-
-                string script = BuildLoginFillLookScript(username, password, !filledOnce);
-                JToken answer;
-
-                try
+                string script = BuildLoginFillLookScript(username, password, !filledOnce, streak >= 2);
+                string state;
+                try { state = (await EvalAsync(script, cancellationToken).ConfigureAwait(false))?.Value<string>(); }
+                catch (Exception ex) when (ex.Message.Contains("Execution context was destroyed") || ex.Message.Contains("Cannot find context"))
                 {
-                    answer = await EvalAsync(script, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (MeansDisconnected(ex.Message))
-                {
-                    return false;
-                }
-                catch
-                {
-                    continue;
-                }
-
-                string text = answer?.Value<string>();
-
-                if (text == "blocked") return true;
-                if (string.IsNullOrEmpty(text))
-                    continue;
-
-                string[] parts = text.Split(',');
-
-                if (parts.Length != 2)
-                    continue;
-
-                string userState = parts[0];
-                string passState = parts[1];
-
-                if (userState == "filled" || userState == "ours" || passState == "filled" || passState == "ours")
-                    filledOnce = true;
-
-                if (userState == "other" || passState == "other")
-                    return false;
-
-                if (userState == "ours" && passState == "ours")
-                {
-                    streak++;
-
-                    if (streak >= 2)
-                    {
-                        int status = await LoginPageStatusAsync().ConfigureAwait(false);
-                        if (status < 0) return true;
-                        if (status == 0) continue;
-                        if (status >= 400) return false;
-                        var result = await EvalAsync(BuildLoginSubmitScript(username, password), cancellationToken).ConfigureAwait(false);
-                        if (result?.Value<bool>() == true) return true;
-                    }
-                }
-                else
-                {
+                    if (streak >= 2) return LoginFormResult.WaitingForUser;
                     streak = 0;
+                    continue;
                 }
+                if (state == "submitted") return LoginFormResult.Submitted;
+                if (state == "blocked" || state == "edited") return LoginFormResult.WaitingForUser;
+                if (state == "filled") filledOnce = true;
+                streak = state == "ready" ? streak + 1 : 0;
             }
 
-            return streak >= 2;
+            return streak >= 2 ? LoginFormResult.WaitingForUser : LoginFormResult.Unavailable;
         }
 
         public async Task<(long Id, string Name)?> ReadLoginUserAsync(long sinceMs, CancellationToken cancellationToken = default)
@@ -467,44 +426,49 @@ namespace RBX_Alt_Manager.Classes
             return lower.Contains("connection closed") || lower.Contains("connection lost") || lower.Contains("aborted");
         }
 
-        private static string BuildLoginSubmitScript(string username, string password)
-        {
-            return $@"(function () {{
-  var user = document.querySelector('#login-username');
-  var pass = document.querySelector('#login-password');
-  if (!user || !pass || user.value !== {JsonConvert.SerializeObject(username)} ||
-      pass.value !== {JsonConvert.SerializeObject(password)}) return false;
-  var button = document.querySelector('#login-button') ||
-    (pass.form && pass.form.querySelector('button[type=submit]'));
-  if (!button || button.matches(':disabled, [aria-disabled=true]') ||
-      !button.getClientRects().length || document.querySelector('[role=dialog], dialog[open]')) return false;
-  button.click();
-  return true;
-}})()";
-        }
-
-        private static string BuildLoginFillLookScript(string username, string password, bool overwrite)
+        private static string BuildLoginFillLookScript(string username, string password, bool overwrite, bool submit)
         {
             string userJson = JsonConvert.SerializeObject(username ?? string.Empty);
             string passJson = JsonConvert.SerializeObject(password ?? string.Empty);
             string overwriteLiteral = overwrite ? "true" : "false";
+            string submitLiteral = submit ? "true" : "false";
 
             return $@"(function () {{
-  if (document.querySelector('[role=dialog], dialog[open]') ||
-      /verify you['\u2019]re human/i.test(document.body.innerText)) return 'blocked';
-  var look = function (selector, text) {{
-    var field = document.querySelector(selector);
-    if (!field) {{ return 'missing'; }}
-    if (field.value === text) {{ return 'ours'; }}
-    if (field.value !== '' && !{overwriteLiteral}) {{ return 'other'; }}
+  var visible = function (element) {{
+    if (!element || element.closest('[hidden], [inert], [aria-hidden=true]')) return false;
+    var style = getComputedStyle(element);
+    return element.getClientRects().length > 0 && style.visibility === 'visible' && style.opacity !== '0';
+  }};
+  var blocked = function () {{
+    return Array.from(document.querySelectorAll('[role=dialog], dialog[open]')).some(visible) ||
+      /verify you['\u2019]re human/i.test(document.body.innerText);
+  }};
+  if (blocked()) return 'blocked';
+  if (document.readyState === 'loading') return 'waiting';
+  var user = document.querySelector('#login-username');
+  var pass = document.querySelector('#login-password');
+  if (!visible(user) || !visible(pass) || user.disabled || pass.disabled || user.readOnly || pass.readOnly) return 'waiting';
+  var username = {userJson}, password = {passJson};
+  if (!{overwriteLiteral} && ((user.value && user.value !== username) || (pass.value && pass.value !== password)))
+    return 'edited';
+  var set = function (field, value) {{
+    if (field.value === value) return false;
     field.focus();
-    var described = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-    described.set.call(field, text);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value);
     field.dispatchEvent(new Event('input', {{ bubbles: true }}));
     field.dispatchEvent(new Event('change', {{ bubbles: true }}));
-    return 'filled';
+    return true;
   }};
-  return look('#login-username', {userJson}) + ',' + look('#login-password', {passJson});
+  var changed = set(user, username);
+  if (!pass.isConnected || blocked()) return changed ? 'filled' : 'waiting';
+  if (set(pass, password) || changed) return 'filled';
+  if (!{submitLiteral}) return 'ready';
+  var button = document.querySelector('#login-button') || (pass.form && pass.form.querySelector('button[type=submit]'));
+  if (!visible(button) || button.matches(':disabled, [aria-disabled=true]')) return 'ready';
+  if (blocked() || !user.isConnected || !pass.isConnected || user.value !== username || pass.value !== password)
+    return 'waiting';
+  button.click();
+  return 'submitted';
 }})()";
         }
 
