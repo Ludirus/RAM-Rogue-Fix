@@ -288,6 +288,7 @@ namespace RBX_Alt_Manager.Classes
                 using CdpClient cdp = await CdpClient.ConnectAsync(port.Value).ConfigureAwait(false);
                 long sinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1000;
 
+                await cdp.SetLoginUserAgentAsync().ConfigureAwait(false);
                 await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
 
                 if (stealth)
