@@ -86,7 +86,7 @@ namespace RBX_Alt_Manager
         public event EventHandler<GameArgs> RecentGameAdded;
 
         private bool IsResettingPassword;
-        private bool IsDownloadingFirefox;
+        private bool IsDownloadingChromium;
         private bool LaunchNext;
         private CancellationTokenSource LauncherToken;
 
@@ -1143,9 +1143,9 @@ namespace RBX_Alt_Manager
             return Reply("404 not found", false, 404);
         }
 
-        public void SetFirefoxDownloadState(bool active, int percentage)
+        public void SetChromiumDownloadState(bool active, int percentage)
         {
-            IsDownloadingFirefox = active;
+            IsDownloadingChromium = active;
 
             this.InvokeIfRequired(() =>
             {
@@ -1163,41 +1163,6 @@ namespace RBX_Alt_Manager
                 MessageBox.Show("WARNING: Roblox is currently running, multi roblox will not work until you restart the account manager with roblox closed.", "Rogue Account Manager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
             Utilities.EnsureStartMenuShortcut();
-
-            if (!Login.Get<bool>("PersistentProfile") && Directory.Exists(PlaywrightFirefoxInstaller.ProfilesDir))
-            {
-                try
-                {
-                    foreach (string dir in Directory.GetDirectories(PlaywrightFirefoxInstaller.ProfilesDir))
-                    {
-                        string name = Path.GetFileName(dir);
-                        if (name.StartsWith("_login", StringComparison.Ordinal) || name.StartsWith("_session", StringComparison.Ordinal))
-                            try { Directory.Delete(dir, true); } catch { }
-                    }
-                }
-                catch { }
-            }
-
-            if (!PlaywrightFirefoxInstaller.IsInstalled)
-            {
-                Task.Run(async () =>
-                {
-                    SetFirefoxDownloadState(true, 0);
-
-                    try
-                    {
-                        await PlaywrightFirefoxInstaller.EnsureAsync();
-                    }
-                    catch (Exception ex)
-                    {
-                        Program.Logger.Error($"[AccountManager_Shown] Failed to install Playwright Firefox: {ex}");
-                    }
-                    finally
-                    {
-                        SetFirefoxDownloadState(false, 100);
-                    }
-                });
-            }
 
             if (AccountControl.Get<bool>("StartOnLaunch"))
                 LaunchNexus.PerformClick();
@@ -1268,20 +1233,7 @@ namespace RBX_Alt_Manager
             {
                 Program.Logger.Error($"[Add_Click] An error was encountered attempting to login: {x}");
 
-                if (PlaywrightFirefoxInstaller.IsInstalled && Utilities.YesNoPrompt("An error was encountered attempting to login", "The managed Firefox installation may be corrupted", "Would you like to re-install Firefox?", false))
-                {
-                    try { Directory.Delete(PlaywrightFirefoxInstaller.BrowserCacheDir, true); }
-                    catch
-                    {
-                        MessageBox.Show("Rogue Account Manager will now close since it can't delete the folder while it's in use.", "", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        Process.Start("cmd.exe", $"/c rmdir /s /q \"{PlaywrightFirefoxInstaller.BrowserCacheDir}\"");
-                        Environment.Exit(0);
-                    }
-                }
-                else
-                {
-                    MessageBox.Show(x.Message, "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
+                MessageBox.Show(x.Message, "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
 
             Add.Enabled = true;
@@ -1289,7 +1241,7 @@ namespace RBX_Alt_Manager
 
         private void DownloadProgressBar_Click(object sender, EventArgs e)
         {
-            MessageBox.Show("Playwright Firefox is currently being installed. Please try again when the download finishes.", "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("Chromium is currently being installed. Please try again when the download finishes.", "Add Account", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private void DLChromiumLabel_Click(object sender, EventArgs e) => DownloadProgressBar_Click(sender, e);
@@ -1355,7 +1307,7 @@ namespace RBX_Alt_Manager
 
         private async void bulkUserPassToolStripMenuItem_Click(object sender, EventArgs e) => await ImportUserPassAsync("Import by User:Pass");
 
-        private async void legacyUserPassToolStripMenuItem_Click(object sender, EventArgs e) => await ImportUserPassAsync("User:Pass (Playwright)");
+        private async void legacyUserPassToolStripMenuItem_Click(object sender, EventArgs e) => await ImportUserPassAsync("User:Pass (Chromium)");
 
         private async void legacyUserLoginToolStripMenuItem_Click(object sender, EventArgs e)
         {
@@ -1370,7 +1322,7 @@ namespace RBX_Alt_Manager
 
                 if (separator <= 0 || separator == Combo.Length - 1) continue;
 
-                await new AccountBrowser().Login(Combo.Substring(0, separator), Combo.Substring(separator + 1), usePlaywright: false);
+                await new AccountBrowser().Login(Combo.Substring(0, separator), Combo.Substring(separator + 1));
             }
         }
 
@@ -1550,7 +1502,7 @@ namespace RBX_Alt_Manager
 
         private void AccountManager_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (IsDownloadingFirefox && !Utilities.YesNoPrompt("Rogue Account Manager", "Playwright Firefox is still being installed, exiting may interrupt the browser download", "Exit anyways?", false))
+            if (IsDownloadingChromium && !Utilities.YesNoPrompt("Rogue Account Manager", "Chromium is still being installed, exiting may interrupt the browser download", "Exit anyways?", false))
             {
                 e.Cancel = true;
 

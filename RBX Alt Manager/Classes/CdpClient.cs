@@ -238,16 +238,6 @@ namespace RBX_Alt_Manager.Classes
             try { await EvalAsync(LoginUserHook, cancellationToken).ConfigureAwait(false); } catch { }
         }
 
-        public async Task SetLoginUserAgentAsync(CancellationToken cancellationToken = default)
-        {
-            await SendAsync("Network.setUserAgentOverride", new
-            {
-                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0",
-                acceptLanguage = "en-US,en;q=0.9",
-                platform = "Win32"
-            }, cancellationToken).ConfigureAwait(false);
-        }
-
         public async Task InjectStealthAsync(CancellationToken cancellationToken = default)
         {
             try { await SendAsync("Page.enable", new { }, cancellationToken).ConfigureAwait(false); } catch { }

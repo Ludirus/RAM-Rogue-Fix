@@ -177,15 +177,15 @@ namespace RBX_Alt_Manager
             this.bulkUserPassToolStripMenuItem.Name = "bulkUserPassToolStripMenuItem";
             this.bulkUserPassToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
             this.bulkUserPassToolStripMenuItem.Text = "User:Pass";
-            this.bulkUserPassToolStripMenuItem.ToolTipText = "Add accounts through managed Playwright Firefox";
+            this.bulkUserPassToolStripMenuItem.ToolTipText = "Add accounts through managed Chromium";
             this.bulkUserPassToolStripMenuItem.Click += new System.EventHandler(this.bulkUserPassToolStripMenuItem_Click);
             //
             // legacyUserPassToolStripMenuItem
             //
             this.legacyUserPassToolStripMenuItem.Name = "legacyUserPassToolStripMenuItem";
             this.legacyUserPassToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.legacyUserPassToolStripMenuItem.Text = "User:Pass (Playwright)";
-            this.legacyUserPassToolStripMenuItem.ToolTipText = "Add accounts through managed Playwright Firefox";
+            this.legacyUserPassToolStripMenuItem.Text = "User:Pass (Chromium)";
+            this.legacyUserPassToolStripMenuItem.ToolTipText = "Add accounts through managed Chromium";
             this.legacyUserPassToolStripMenuItem.Click += new System.EventHandler(this.legacyUserPassToolStripMenuItem_Click);
             //
             // legacyUserLoginToolStripMenuItem
@@ -1012,7 +1012,7 @@ namespace RBX_Alt_Manager
             this.DLChromiumLabel.Name = "DLChromiumLabel";
             this.DLChromiumLabel.Size = new System.Drawing.Size(127, 13);
             this.DLChromiumLabel.TabIndex = 1006;
-            this.DLChromiumLabel.Text = "Downloading Firefox...";
+            this.DLChromiumLabel.Text = "Downloading Chromium...";
             this.DLChromiumLabel.Visible = false;
             this.DLChromiumLabel.Click += new System.EventHandler(this.DLChromiumLabel_Click);
             // 

@@ -19,7 +19,6 @@ namespace RBX_Alt_Manager.Classes
         private const string RobloxHomeUrl = "https://www.roblox.com/home";
         private const int LoginPollMs = 500;
         private const int LoginPollTicks = 480;
-        private const string LoginUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0";
 
         private static Dictionary<int, Vector2> ScreenGrid;
         private static readonly string[] LastRunFiles = { "Current Session", "Current Tabs", "Last Session", "Last Tabs" };
@@ -53,12 +52,6 @@ namespace RBX_Alt_Manager.Classes
         {
             if (account == null || string.IsNullOrWhiteSpace(account.SecurityToken))
                 return;
-
-            if (PlaywrightFirefoxLoginEnabled() && postNavigation == null)
-            {
-                await PlaywrightFirefoxBrowser.OpenAsync(account, url, script).ConfigureAwait(false);
-                return;
-            }
 
             string token = NormalizeSecurityToken(account.SecurityToken);
             string targetUrl = string.IsNullOrEmpty(url) ? RobloxHomeUrl : url;
@@ -266,14 +259,8 @@ namespace RBX_Alt_Manager.Classes
             }
         }
 
-        public async Task Login(string Username = "", string Password = "", string[] Arguments = null, bool usePlaywright = true)
+        public async Task Login(string Username = "", string Password = "", string[] Arguments = null)
         {
-            if (usePlaywright && PlaywrightFirefoxLoginEnabled())
-            {
-                await PlaywrightFirefoxLogin.RunAsync(Username, Password, AccountManager.Login?.Get<bool>("PersistentProfile") ?? false).ConfigureAwait(false);
-                return;
-            }
-
             bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
             bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
             string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
@@ -285,7 +272,6 @@ namespace RBX_Alt_Manager.Classes
 
             BrowserConfig config = LoadBrowserConfig();
             List<string> loginArguments = Arguments?.ToList() ?? new List<string>();
-            loginArguments.Add($"--user-agent=\"{LoginUserAgent}\"");
             (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, loginArguments.ToArray(), config).ConfigureAwait(false);
 
             if (!port.HasValue)
@@ -300,7 +286,6 @@ namespace RBX_Alt_Manager.Classes
                 using CdpClient cdp = await CdpClient.ConnectAsync(port.Value).ConfigureAwait(false);
                 long sinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1000;
 
-                await cdp.SetLoginUserAgentAsync().ConfigureAwait(false);
                 await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
 
                 if (stealth)
@@ -410,8 +395,6 @@ namespace RBX_Alt_Manager.Classes
             }
         }
 
-        private static bool PlaywrightFirefoxLoginEnabled() => true;
-
         public static void CreateGrid(Vector2 Size)
         {
             ScreenGrid = new Dictionary<int, Vector2>();
@@ -425,11 +408,11 @@ namespace RBX_Alt_Manager.Classes
         {
             if (string.IsNullOrWhiteSpace(manualPath) && string.IsNullOrEmpty(ChromiumInstaller.GetCachedBinary()))
             {
-                AccountManager.Instance?.SetFirefoxDownloadState(true, 0);
+                AccountManager.Instance?.SetChromiumDownloadState(true, 0);
 
                 Progress<float> progress = new Progress<float>(p =>
                 {
-                    AccountManager.Instance?.SetFirefoxDownloadState(true, (int)Math.Max(0, Math.Min(100, p * 100f)));
+                    AccountManager.Instance?.SetChromiumDownloadState(true, (int)Math.Max(0, Math.Min(100, p * 100f)));
                 });
 
                 try
@@ -438,7 +421,7 @@ namespace RBX_Alt_Manager.Classes
                 }
                 finally
                 {
-                    AccountManager.Instance?.SetFirefoxDownloadState(false, 0);
+                    AccountManager.Instance?.SetChromiumDownloadState(false, 0);
                 }
             }
 
@@ -476,7 +459,7 @@ namespace RBX_Alt_Manager.Classes
                 "--disable-sync",
                 "--hide-crash-restore-bubble",
                 "--disable-search-engine-choice-screen",
-                "--disable-features=Translate,PasswordLeakDetection,UserAgentClientHint"
+                "--disable-features=Translate,PasswordLeakDetection"
             };
 
             string extensionPath = Path.Combine(Environment.CurrentDirectory, "extension");

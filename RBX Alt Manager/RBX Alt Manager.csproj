@@ -32,7 +32,6 @@
     <UseApplicationTrust>false</UseApplicationTrust>
     <BootstrapperEnabled>true</BootstrapperEnabled>
     <TargetFrameworkProfile />
-    <RuntimeIdentifier>win</RuntimeIdentifier>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
     <PlatformTarget>AnyCPU</PlatformTarget>
@@ -362,8 +361,6 @@
     </Compile>
     <Compile Include="Classes\Batch.cs" />
     <Compile Include="Classes\AccountBrowser.cs" />
-    <Compile Include="Classes\PlaywrightFirefoxLogin.cs" />
-    <Compile Include="Classes\PlaywrightFirefoxBrowser.cs" />
     <Compile Include="Classes\CdpClient.cs" />
     <Compile Include="Classes\ChromiumInstaller.cs" />
     <Compile Include="Classes\ClientSettingsPatcher.cs" />
@@ -646,7 +643,4 @@
   </PropertyGroup>
   <Import Project="..\packages\Baseclass.Contrib.Nuget.Output.2.4.4\build\Baseclass.Contrib.Nuget.Output.targets" Condition="Exists('..\packages\Baseclass.Contrib.Nuget.Output.2.4.4\build\Baseclass.Contrib.Nuget.Output.targets')" />
   <Import Project="..\packages\Fody.6.7.0\build\Fody.targets" Condition="Exists('..\packages\Fody.6.7.0\build\Fody.targets')" />
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Playwright" Version="1.66.1" />
-  </ItemGroup>
 </Project>
