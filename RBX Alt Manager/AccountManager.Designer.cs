@@ -37,8 +37,6 @@ namespace RBX_Alt_Manager
             this.manualToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.quickLoginAddToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.bulkUserPassToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.legacyUserPassToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
-            this.legacyUserLoginToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.byCookieToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.customURLJSToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.Remove = new System.Windows.Forms.Button();
@@ -150,13 +148,12 @@ namespace RBX_Alt_Manager
             this.manualToolStripMenuItem,
             this.quickLoginAddToolStripMenuItem,
             this.bulkUserPassToolStripMenuItem,
-            this.legacyUserPassToolStripMenuItem,
-            this.legacyUserLoginToolStripMenuItem,
             this.byCookieToolStripMenuItem,
             this.customURLJSToolStripMenuItem});
             this.AddAccountsStrip.Name = "AddAccountsStrip";
             this.AddAccountsStrip.ShowItemToolTips = true;
-            this.AddAccountsStrip.Size = new System.Drawing.Size(190, 158);
+            this.AddAccountsStrip.ShowImageMargin = false;
+            this.AddAccountsStrip.Size = new System.Drawing.Size(190, 114);
             //
             // manualToolStripMenuItem
             //
@@ -176,38 +173,22 @@ namespace RBX_Alt_Manager
             //
             this.bulkUserPassToolStripMenuItem.Name = "bulkUserPassToolStripMenuItem";
             this.bulkUserPassToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.bulkUserPassToolStripMenuItem.Text = "User:Pass";
+            this.bulkUserPassToolStripMenuItem.Text = "User:Pass (Chromium)";
             this.bulkUserPassToolStripMenuItem.ToolTipText = "Add accounts through managed Chromium";
             this.bulkUserPassToolStripMenuItem.Click += new System.EventHandler(this.bulkUserPassToolStripMenuItem_Click);
-            //
-            // legacyUserPassToolStripMenuItem
-            //
-            this.legacyUserPassToolStripMenuItem.Name = "legacyUserPassToolStripMenuItem";
-            this.legacyUserPassToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.legacyUserPassToolStripMenuItem.Text = "User:Pass (Chromium)";
-            this.legacyUserPassToolStripMenuItem.ToolTipText = "Add accounts through managed Chromium";
-            this.legacyUserPassToolStripMenuItem.Click += new System.EventHandler(this.legacyUserPassToolStripMenuItem_Click);
-            //
-            // legacyUserLoginToolStripMenuItem
-            //
-            this.legacyUserLoginToolStripMenuItem.Name = "legacyUserLoginToolStripMenuItem";
-            this.legacyUserLoginToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.legacyUserLoginToolStripMenuItem.Text = "User:Login (CBP)";
-            this.legacyUserLoginToolStripMenuItem.ToolTipText = "Legacy CBP user:login flow";
-            this.legacyUserLoginToolStripMenuItem.Click += new System.EventHandler(this.legacyUserLoginToolStripMenuItem_Click);
             //
             // byCookieToolStripMenuItem
             //
             this.byCookieToolStripMenuItem.Name = "byCookieToolStripMenuItem";
             this.byCookieToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.byCookieToolStripMenuItem.Text = "Legacy Bulk Import (CBP)";
+            this.byCookieToolStripMenuItem.Text = "Import Cookies…";
             this.byCookieToolStripMenuItem.Click += new System.EventHandler(this.byCookieToolStripMenuItem_Click);
             // 
             // customURLJSToolStripMenuItem
             // 
             this.customURLJSToolStripMenuItem.Name = "customURLJSToolStripMenuItem";
             this.customURLJSToolStripMenuItem.Size = new System.Drawing.Size(172, 22);
-            this.customURLJSToolStripMenuItem.Text = "Custom (URL + JS)";
+            this.customURLJSToolStripMenuItem.Text = "Custom (URL + JS)…";
             this.customURLJSToolStripMenuItem.Click += new System.EventHandler(this.customURLJSToolStripMenuItem_Click);
             // 
             // Remove
@@ -351,7 +332,7 @@ namespace RBX_Alt_Manager
             // 
             this.copyUserPassComboToolStripMenuItem.Name = "copyUserPassComboToolStripMenuItem";
             this.copyUserPassComboToolStripMenuItem.Size = new System.Drawing.Size(197, 22);
-            this.copyUserPassComboToolStripMenuItem.Text = "Copy User Pass Combo";
+            this.copyUserPassComboToolStripMenuItem.Text = "Copy User:Pass";
             this.copyUserPassComboToolStripMenuItem.Click += new System.EventHandler(this.copyUserPassComboToolStripMenuItem_Click);
             // 
             // copyProfileToolStripMenuItem
@@ -365,7 +346,7 @@ namespace RBX_Alt_Manager
             // 
             this.copyUserIdToolStripMenuItem.Name = "copyUserIdToolStripMenuItem";
             this.copyUserIdToolStripMenuItem.Size = new System.Drawing.Size(197, 22);
-            this.copyUserIdToolStripMenuItem.Text = "Copy UserId";
+            this.copyUserIdToolStripMenuItem.Text = "Copy User ID";
             this.copyUserIdToolStripMenuItem.Click += new System.EventHandler(this.copyUserIdToolStripMenuItem_Click);
             // 
             // sortAlphabeticallyToolStripMenuItem
@@ -403,7 +384,7 @@ namespace RBX_Alt_Manager
             // 
             this.moveToToolStripMenuItem.Name = "moveToToolStripMenuItem";
             this.moveToToolStripMenuItem.Size = new System.Drawing.Size(167, 22);
-            this.moveToToolStripMenuItem.Text = "Move Account To";
+            this.moveToToolStripMenuItem.Text = "Move to Group…";
             this.moveToToolStripMenuItem.Click += new System.EventHandler(this.moveToToolStripMenuItem_Click);
             // 
             // copyGroupToolStripMenuItem
@@ -1211,8 +1192,6 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.ToolStripMenuItem manualToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem quickLoginAddToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem bulkUserPassToolStripMenuItem;
-        private System.Windows.Forms.ToolStripMenuItem legacyUserPassToolStripMenuItem;
-        private System.Windows.Forms.ToolStripMenuItem legacyUserLoginToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem byCookieToolStripMenuItem;
         private System.Windows.Forms.ContextMenuStrip OpenBrowserStrip;
         private System.Windows.Forms.ToolStripMenuItem customURLToolStripMenuItem;

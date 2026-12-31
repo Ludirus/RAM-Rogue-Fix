@@ -63,36 +63,7 @@ namespace RBX_Alt_Manager.Classes
 })();";
 
         private const string ReadLoginUserScript = "localStorage.getItem('__ramLoginUser')";
-        private const string ReadLoginPasswordScript = "(function () { var field = document.querySelector('#login-password') || document.querySelector('#signup-password'); return field ? field.value : null; })()";
-        private const string HideWebdriverScript = "Object.defineProperty(Object.getPrototypeOf(navigator), 'webdriver', { get: function () { return undefined; }, configurable: true });";
-        private const string NoPasskeyScript = @"(function () {
-  try {
-    Object.defineProperty(window, 'PublicKeyCredential', { value: undefined, configurable: true, writable: true });
-  } catch (e) {}
-  try {
-    var creds = navigator.credentials;
-    if (!creds) return;
-    var refuse = function () {
-      return Promise.reject(new DOMException('Passkeys are turned off in this window.', 'NotAllowedError'));
-    };
-    var create = creds.create ? creds.create.bind(creds) : null;
-    var get = creds.get ? creds.get.bind(creds) : null;
-    creds.create = function (options) { return options && options.publicKey ? refuse() : create(options); };
-    creds.get = function (options) { return options && options.publicKey ? refuse() : get(options); };
-  } catch (e) {}
-})();";
 
-        private const string LoginSubmitScript = @"(function () {
-   var pass = document.querySelector('#login-password');
-   var button = document.querySelector('#login-button')
-     || (pass && pass.form && pass.form.querySelector('button[type=submit]'))
-     || document.querySelector('form button[type=submit]');
-   if (!button) { return false; }
-   button.disabled = false;
-   button.removeAttribute('disabled');
-   button.click();
-   return true;
- })()";
 
         private readonly ClientWebSocket Socket;
         private readonly SemaphoreSlim SendLock = new SemaphoreSlim(1, 1);
@@ -238,12 +209,6 @@ namespace RBX_Alt_Manager.Classes
             try { await EvalAsync(LoginUserHook, cancellationToken).ConfigureAwait(false); } catch { }
         }
 
-        public async Task InjectStealthAsync(CancellationToken cancellationToken = default)
-        {
-            try { await SendAsync("Page.enable", new { }, cancellationToken).ConfigureAwait(false); } catch { }
-            string script = HideWebdriverScript + "\n" + NoPasskeyScript;
-            await SendAsync("Page.addScriptToEvaluateOnNewDocument", new { source = script }, cancellationToken).ConfigureAwait(false);
-        }
 
         public async Task AddScriptOnNewDocumentAsync(string source, CancellationToken cancellationToken = default)
         {
@@ -340,7 +305,7 @@ namespace RBX_Alt_Manager.Classes
             return false;
         }
 
-        public async Task<bool> FillLoginAsync(string username, string password, bool pressSignIn = true, CancellationToken cancellationToken = default)
+        public async Task<bool> FillLoginAsync(string username, string password, CancellationToken cancellationToken = default)
         {
             int streak = 0;
             bool filledOnce = false;
@@ -392,13 +357,7 @@ namespace RBX_Alt_Manager.Classes
                     streak++;
 
                     if (streak >= 2)
-                    {
-                        if (!pressSignIn)
-                            return true;
-
-                        JToken submitResult = await EvalAsync(LoginSubmitScript, cancellationToken).ConfigureAwait(false);
-                        return submitResult != null && submitResult.Type == JTokenType.Boolean && submitResult.Value<bool>();
-                    }
+                        return true;
                 }
                 else
                 {
@@ -438,19 +397,6 @@ namespace RBX_Alt_Manager.Classes
             return null;
         }
 
-        public async Task<string> ReadPasswordFieldAsync(CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                JToken value = await EvalAsync(ReadLoginPasswordScript, cancellationToken).ConfigureAwait(false);
-                string password = value?.Value<string>();
-                return string.IsNullOrEmpty(password) ? null : password;
-            }
-            catch
-            {
-                return null;
-            }
-        }
 
         public async Task CloseBrowserAsync()
         {
@@ -478,6 +424,7 @@ namespace RBX_Alt_Manager.Classes
             string overwriteLiteral = overwrite ? "true" : "false";
 
             return $@"(function () {{
+  if (location.origin !== 'https://www.roblox.com' || location.pathname !== '/login') return 'other,other';
   var look = function (selector, text) {{
     var field = document.querySelector(selector);
     if (!field) {{ return 'missing'; }}

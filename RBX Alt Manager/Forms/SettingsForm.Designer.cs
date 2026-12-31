@@ -194,7 +194,7 @@ namespace RBX_Alt_Manager.Forms
             this.SavePasswordCB.Size = new System.Drawing.Size(105, 17);
             this.SavePasswordCB.TabIndex = 2;
             this.SavePasswordCB.Text = "Save Passwords";
-            this.Helper.SetToolTip(this.SavePasswordCB, "Save passwords when logging in.");
+            this.Helper.SetToolTip(this.SavePasswordCB, "Save the password supplied in User:Pass when the signed-in account matches.");
             this.SavePasswordCB.UseVisualStyleBackColor = true;
             this.SavePasswordCB.CheckedChanged += new System.EventHandler(this.SavePasswordCB_CheckedChanged);
             // 
@@ -370,6 +370,7 @@ namespace RBX_Alt_Manager.Forms
             // 
             this.PasswordTextBox.Location = new System.Drawing.Point(129, 222);
             this.PasswordTextBox.Name = "PasswordTextBox";
+            this.PasswordTextBox.UseSystemPasswordChar = true;
             this.PasswordTextBox.Size = new System.Drawing.Size(152, 20);
             this.PasswordTextBox.TabIndex = 16;
             this.Helper.SetToolTip(this.PasswordTextBox, "Requires 6 or more characters, not recommended to use your main password");

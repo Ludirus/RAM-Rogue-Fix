@@ -18,15 +18,23 @@ namespace RBX_Alt_Manager
 
         public Game(long PlaceId, string Name)
         {
-            if (Batch.PlaceDetails.TryGetValue(PlaceId, out GameDetails ExistingDetails) && !string.IsNullOrEmpty(ImageUrl))
-                Details = ExistingDetails;
-            else
-                Task.Run(async () =>
+            Task.Run(async () =>
+            {
+                try
                 {
                     ImageUrl = await Batch.GetGameIcon(PlaceId);
-
-                    Details = Batch.PlaceDetails.ContainsKey(PlaceId) ? Batch.PlaceDetails[PlaceId] : (Details == null /* Recent/Favorite Games save the details, only updates if available */ ? GameDetails.Unknown(PlaceId, Name) : Details);
-                });
+                    if (Batch.PlaceDetails.TryGetValue(PlaceId, out GameDetails details) && details != null)
+                        Details = details;
+                }
+                catch (Exception ex)
+                {
+                    Program.LogError("Game details", ex);
+                }
+                finally
+                {
+                    Details ??= GameDetails.Unknown(PlaceId, Name);
+                }
+            });
         }
 
         public async Task WaitForDetails(int Delay = 60)
@@ -48,9 +56,9 @@ namespace RBX_Alt_Manager
             get => _Name;
             set
             {
-                _Name = value;
+                _Name = value ?? string.Empty;
 
-                value = Regex.Replace(value, @"[\s]?\[[^]]*\][\s]?", "");
+                value = Regex.Replace(_Name, @"[\s]?\[[^]]*\][\s]?", "");
                 value = Regex.Replace(value, "[^a-zA-Z0-9% ._]", string.Empty);
 
                 filteredName = value;

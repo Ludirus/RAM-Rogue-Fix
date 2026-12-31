@@ -54,6 +54,11 @@ namespace RBX_Alt_Manager
         private static readonly Mutex mutex = new Mutex(true, "{93b3858f-3dac-4dc0-99cb-0476efc5adce}");
 #endif
 
+        public static void LogError(string operation, Exception error)
+        {
+            Logger.Error($"[{Application.ProductVersion}] {operation} — {error.GetType().FullName}{Environment.NewLine}{error.StackTrace}");
+        }
+
         [STAThread]
         static void Main(params string[] Arguments)
         {
@@ -129,6 +134,17 @@ namespace RBX_Alt_Manager
             }
 
             Application.ApplicationExit += (s, e) => Closed = true;
+            Application.ThreadException += (s, e) =>
+            {
+                LogError("Windows Forms", e.Exception);
+                if (MessageBox.Show("The current action failed. Details were saved to log.txt. Continue using the app?",
+                    "Rogue Account Manager", MessageBoxButtons.YesNo, MessageBoxIcon.Error) == DialogResult.No)
+                    Application.Exit();
+            };
+            AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+            {
+                if (e.ExceptionObject is Exception error) LogError("Application", error);
+            };
 
             if (!File.Exists(Path.Combine(Environment.CurrentDirectory, "RAMTheme.ini")))
                 File.WriteAllText(Path.Combine(Environment.CurrentDirectory, "RAMTheme.ini"), Resources.DefaultTheme);

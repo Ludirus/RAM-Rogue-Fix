@@ -56,7 +56,6 @@ namespace RBX_Alt_Manager.Classes
             string token = NormalizeSecurityToken(account.SecurityToken);
             string targetUrl = string.IsNullOrEmpty(url) ? RobloxHomeUrl : url;
             bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
-            bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
             string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
             string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
             string profileDir = Path.Combine(ChromiumInstaller.ProfilesDir, account.UserID.ToString());
@@ -68,7 +67,7 @@ namespace RBX_Alt_Manager.Classes
 
             if (!needsLiveCdp)
             {
-                (Process planter, int? port) = await SpawnBrowserAsync(binary, profileDir, "about:blank", true, stealth, null).ConfigureAwait(false);
+                (Process planter, int? port) = await SpawnBrowserAsync(binary, profileDir, "about:blank", true, null).ConfigureAwait(false);
 
                 if (!port.HasValue)
                 {
@@ -80,9 +79,6 @@ namespace RBX_Alt_Manager.Classes
                 {
                     using CdpClient cdp = await CdpClient.ConnectAsync(port.Value).ConfigureAwait(false);
 
-                    if (stealth)
-                        try { await cdp.InjectStealthAsync().ConfigureAwait(false); } catch { }
-
                     await PlantSessionAsync(cdp, token).ConfigureAwait(false);
                     await cdp.CloseBrowserAsync().ConfigureAwait(false);
                 }
@@ -91,7 +87,7 @@ namespace RBX_Alt_Manager.Classes
                     await WaitForExitOrKillAsync(planter, 10000).ConfigureAwait(false);
                 }
 
-                (Process viewer, _) = await SpawnBrowserAsync(binary, profileDir, targetUrl, false, stealth, null).ConfigureAwait(false);
+                (Process viewer, _) = await SpawnBrowserAsync(binary, profileDir, targetUrl, false, null).ConfigureAwait(false);
 
                 if (!persistent)
                     _ = WatchAndWipeProfileAsync(viewer, profileDir);
@@ -120,7 +116,6 @@ namespace RBX_Alt_Manager.Classes
             if (string.IsNullOrEmpty(Url))
                 Url = "https://roblox.com/";
 
-            bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
             string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
             string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
             string profile = ProfileDir ?? Path.Combine(ChromiumInstaller.ProfilesDir, $"_session_{Guid.NewGuid():N}");
@@ -129,7 +124,7 @@ namespace RBX_Alt_Manager.Classes
                 WipeDirectory(profile);
 
             BrowserConfig config = LoadBrowserConfig();
-            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, Arguments, config).ConfigureAwait(false);
+            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, Arguments, config).ConfigureAwait(false);
 
             if (!port.HasValue)
             {
@@ -141,13 +136,6 @@ namespace RBX_Alt_Manager.Classes
             try
             {
                 using CdpClient cdp = await CdpClient.ConnectAsync(port.Value).ConfigureAwait(false);
-                long sinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1000;
-
-                if (WatchLogin)
-                    await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
-
-                if (stealth)
-                    try { await cdp.InjectStealthAsync().ConfigureAwait(false); } catch { }
 
                 if (WatchLogin && Persistent)
                 {
@@ -192,9 +180,7 @@ namespace RBX_Alt_Manager.Classes
 
                 if (WatchLogin)
                 {
-                    string typedPassword = null;
                     string capturedCookie = null;
-                    (long Id, string Name)? loginUser = null;
 
                     for (int tick = 0; tick < LoginPollTicks; tick++)
                     {
@@ -206,21 +192,13 @@ namespace RBX_Alt_Manager.Classes
                             capturedCookie = await cdp.GetRoblosecurityAsync().ConfigureAwait(false);
 
                             if (!string.IsNullOrEmpty(capturedCookie))
-                            {
-                                loginUser = await cdp.ReadLoginUserAsync(sinceMs).ConfigureAwait(false);
                                 break;
-                            }
                         }
                         catch (Exception ex) when (CdpClient.MeansDisconnected(ex.Message))
                         {
                             break;
                         }
                         catch { }
-
-                        string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
-
-                        if (!string.IsNullOrEmpty(fieldPass))
-                            typedPassword = fieldPass;
 
                         await Task.Delay(LoginPollMs).ConfigureAwait(false);
                     }
@@ -229,19 +207,7 @@ namespace RBX_Alt_Manager.Classes
                     await WaitForExitOrKillAsync(browserProcess, 5000).ConfigureAwait(false);
 
                     if (!string.IsNullOrEmpty(capturedCookie))
-                    {
-                        string passwordToSave = string.Empty;
-
-                        if (AccountManager.General.Get<bool>("SavePasswords") && !string.IsNullOrEmpty(typedPassword))
-                        {
-                            Account probe = new Account(capturedCookie);
-
-                            if (probe.Valid && loginUser.HasValue && loginUser.Value.Id == probe.UserID)
-                                passwordToSave = typedPassword;
-                        }
-
-                        AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(capturedCookie, passwordToSave));
-                    }
+                        AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(capturedCookie));
                 }
                 else
                 {
@@ -259,10 +225,9 @@ namespace RBX_Alt_Manager.Classes
             }
         }
 
-        public async Task Login(string Username = "", string Password = "", string[] Arguments = null)
+        public async Task<bool> Login(string Username = "", string Password = "", string[] Arguments = null)
         {
             bool persistent = AccountManager.Login?.Get<bool>("PersistentProfile") ?? false;
-            bool stealth = AccountManager.Login?.Get<bool>("StealthMode") ?? true;
             string manualPath = AccountManager.Login?.Get("ManualBinaryPath");
             string binary = await ResolveBinaryWithProgressAsync(manualPath).ConfigureAwait(false);
             string profile = Path.Combine(ChromiumInstaller.ProfilesDir, $"_login_{Guid.NewGuid():N}");
@@ -270,9 +235,7 @@ namespace RBX_Alt_Manager.Classes
             if (!persistent)
                 WipeDirectory(profile);
 
-            BrowserConfig config = LoadBrowserConfig();
-            List<string> loginArguments = Arguments?.ToList() ?? new List<string>();
-            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, loginArguments.ToArray(), config).ConfigureAwait(false);
+            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, Arguments).ConfigureAwait(false);
 
             if (!port.HasValue)
             {
@@ -288,31 +251,10 @@ namespace RBX_Alt_Manager.Classes
 
                 await cdp.WatchLoginResponseAsync().ConfigureAwait(false);
 
-                if (stealth)
-                    try { await cdp.InjectStealthAsync().ConfigureAwait(false); } catch { }
-
                 if (persistent)
                 {
                     await cdp.DeleteRoblosecurityAsync(".roblox.com").ConfigureAwait(false);
                     await cdp.DeleteRoblosecurityAsync("www.roblox.com").ConfigureAwait(false);
-                }
-
-                if (config?.PreNavigateActions != null)
-                {
-                    foreach (var action in config.PreNavigateActions)
-                    {
-                        if (!Uri.IsWellFormedUriString(action.Key, UriKind.Absolute))
-                            continue;
-
-                        await cdp.NavigateAsync(action.Key).ConfigureAwait(false);
-                        await cdp.EvalAsync(action.Value).ConfigureAwait(false);
-                    }
-                }
-
-                if (config?.PreNavigateScripts != null)
-                {
-                    foreach (string preScript in config.PreNavigateScripts)
-                        await cdp.EvalAsync(preScript).ConfigureAwait(false);
                 }
 
                 await cdp.NavigateAsync(RobloxLoginUrl).ConfigureAwait(false);
@@ -320,16 +262,9 @@ namespace RBX_Alt_Manager.Classes
                 if (!string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password))
                 {
                     if (await cdp.WaitForSelectorAsync("#login-username", 40).ConfigureAwait(false))
-                        await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
+                        await cdp.FillLoginAsync(Username, Password).ConfigureAwait(false);
                 }
 
-                if (config?.PostNavigateScripts != null)
-                {
-                    foreach (string postScript in config.PostNavigateScripts)
-                        try { await cdp.EvalAsync(postScript).ConfigureAwait(false); } catch { }
-                }
-
-                string typedPassword = null;
                 string capturedCookie = null;
                 (long Id, string Name)? loginUser = null;
 
@@ -354,11 +289,6 @@ namespace RBX_Alt_Manager.Classes
                     }
                     catch { }
 
-                    string fieldPass = await cdp.ReadPasswordFieldAsync().ConfigureAwait(false);
-
-                    if (!string.IsNullOrEmpty(fieldPass))
-                        typedPassword = fieldPass;
-
                     await Task.Delay(LoginPollMs).ConfigureAwait(false);
                 }
 
@@ -369,21 +299,17 @@ namespace RBX_Alt_Manager.Classes
                 {
                     string passwordToSave = string.Empty;
 
-                    if (AccountManager.General.Get<bool>("SavePasswords"))
+                    if (AccountManager.General.Get<bool>("SavePasswords") && !string.IsNullOrEmpty(Password) && loginUser.HasValue)
                     {
-                        string candidate = !string.IsNullOrEmpty(typedPassword) ? typedPassword : Password;
-
-                        if (!string.IsNullOrEmpty(candidate))
-                        {
-                            Account probe = new Account(capturedCookie);
-
-                            if (probe.Valid && loginUser.HasValue && loginUser.Value.Id == probe.UserID)
-                                passwordToSave = candidate;
-                        }
+                        Account probe = new Account(capturedCookie);
+                        if (probe.Valid && loginUser.Value.Id == probe.UserID && string.Equals(probe.Username, Username, StringComparison.OrdinalIgnoreCase))
+                            passwordToSave = Password;
                     }
 
-                    AccountManager.Instance.InvokeIfRequired(() => AccountManager.AddAccount(capturedCookie, passwordToSave));
+                    return AccountManager.Instance.Invoke(new Func<bool>(() => AccountManager.AddAccount(capturedCookie, passwordToSave) != null)) is true;
                 }
+
+                return false;
             }
             finally
             {
@@ -433,7 +359,6 @@ namespace RBX_Alt_Manager.Classes
             string profileDir,
             string startUrl,
             bool debug,
-            bool stealth,
             string[] customArguments,
             BrowserConfig config = null)
         {
@@ -459,18 +384,15 @@ namespace RBX_Alt_Manager.Classes
                 "--disable-sync",
                 "--hide-crash-restore-bubble",
                 "--disable-search-engine-choice-screen",
-                "--disable-features=Translate,PasswordLeakDetection"
+                "--disable-features=Translate"
             };
 
             string extensionPath = Path.Combine(Environment.CurrentDirectory, "extension");
 
-            if (Directory.Exists(extensionPath))
+            if (config != null && Directory.Exists(extensionPath))
                 args.AddRange(new[] { $"--disable-extensions-except=\"{extensionPath}\"", $"--load-extension=\"{extensionPath}\"" });
             else
                 args.Add("--disable-extensions");
-
-            if (stealth)
-                args.Add("--lang=en-US");
 
             if (customArguments != null)
                 args.AddRange(customArguments);

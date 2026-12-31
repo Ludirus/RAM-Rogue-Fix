@@ -28,6 +28,7 @@ namespace RBX_Alt_Manager
         private string _Password = "";
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string Group { get; set; } = "Default";
         public long UserID;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public Dictionary<string, string> Fields = new Dictionary<string, string>();
         public DateTime LastAttemptedRefresh;
         [JsonIgnore] public DateTime PinUnlocked;

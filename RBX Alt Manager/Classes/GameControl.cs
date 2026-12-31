@@ -23,16 +23,18 @@ namespace RBX_Alt_Manager.Classes
 
             ParentChanged += (s, e) => { if (Parent == null) Dispose(); };
 
-            Task.Run(async () =>
-            {
-                await Game.WaitForDetails();
+            Load += LoadGame;
+        }
 
-                if (Disposing) return;
+        private async void LoadGame(object sender, EventArgs e)
+        {
+            Load -= LoadGame;
+            await Game.WaitForDetails();
+            if (IsDisposed || Disposing) return;
 
-                this.InvokeIfRequired(() => GameName.Text = Game.Details.name);
-                
-                GameImage.LoadAsync(Game.ImageUrl);
-            });
+            GameName.Text = Game.Details.name;
+            if (Uri.TryCreate(Game.ImageUrl, UriKind.Absolute, out Uri uri) && uri.Scheme == Uri.UriSchemeHttps)
+                GameImage.LoadAsync(uri.AbsoluteUri);
         }
 
         public void Rename(string NewName) => GameName.Text = NewName;
