@@ -271,7 +271,8 @@ namespace RBX_Alt_Manager.Classes
                 WipeDirectory(profile);
 
             BrowserConfig config = LoadBrowserConfig();
-            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, Arguments, config).ConfigureAwait(false);
+            List<string> loginArguments = Arguments?.ToList() ?? new List<string>();
+            (Process browserProcess, int? port) = await SpawnBrowserAsync(binary, profile, "about:blank", true, stealth, loginArguments.ToArray(), config).ConfigureAwait(false);
 
             if (!port.HasValue)
             {
@@ -314,29 +315,13 @@ namespace RBX_Alt_Manager.Classes
                         await cdp.EvalAsync(preScript).ConfigureAwait(false);
                 }
 
-                bool prefill = !string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password);
-                for (int attempt = 0; ; attempt++)
+                await cdp.NavigateAsync(RobloxLoginUrl).ConfigureAwait(false);
+
+                if (!string.IsNullOrEmpty(Username) || !string.IsNullOrEmpty(Password))
                 {
-                    if (browserProcess.HasExited) throw new InvalidOperationException("Chromium closed before the login page loaded.");
-                    try
-                    {
-                        await cdp.NavigateAsync(RobloxLoginUrl).ConfigureAwait(false);
-                        if (await cdp.WaitForSelectorAsync("#login-username", 40).ConfigureAwait(false)) break;
-                        if (browserProcess.HasExited) throw new InvalidOperationException("Chromium closed before the login page loaded.");
-                        if (!prefill) break;
-                        throw new InvalidOperationException("The Roblox login form did not load. Try again.");
-                    }
-                    catch (Exception ex) when (ex is IOException || ex.Message.StartsWith("The page did not load:", StringComparison.Ordinal))
-                    {
-                        if (browserProcess.HasExited) throw new InvalidOperationException("Chromium closed before the login page loaded.");
-                    }
-
-                    if (attempt == 2) throw new InvalidOperationException("The Roblox login page could not connect after three attempts. Try again shortly.");
-                    Program.Logger.Warn($"[Login] Page unavailable. Retrying ({attempt + 1}/2).");
-                    await Task.Delay(1500 * (attempt + 1)).ConfigureAwait(false);
+                    if (await cdp.WaitForSelectorAsync("#login-username", 40).ConfigureAwait(false))
+                        await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
                 }
-
-                if (prefill) await cdp.FillLoginAsync(Username, Password, true).ConfigureAwait(false);
 
                 if (config?.PostNavigateScripts != null)
                 {

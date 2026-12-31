@@ -22,44 +22,60 @@ namespace RBX_Alt_Manager.Classes
 
         public static async Task UpdatePresence(params long[] UserIds)
         {
-            if (!Utilities.IsConnectedToInternet()) return;
+            var statuses = await GetPresence(AccountManager.LastValidAccount, UserIds);
+            if (statuses == null || AccountManager.Instance == null) return;
 
-            List<Account> Updated = new List<Account>();
-            var Response = await PresenceClient.PostAsync(new RestRequest("v1/presence/users", Method.Post).AddJsonBody(new { userIds = UserIds }));
-
-            if (Response.IsSuccessful && JsonConvert.DeserializeObject(Response.Content) is JObject Data && Data.ContainsKey("userPresences"))
+            AccountManager.Instance.InvokeIfRequired(() =>
             {
-                foreach (var Presence in Data["userPresences"].ToObject<List<UserPresence>>())
-                    if (AccountManager.AccountsList.FirstOrDefault(acc => acc.UserID == Presence.userId) is Account account)
-                    {
-                        account.Presence = Presence;
-
-                        Updated.Add(account);
-                    }
-            }
-
-            AccountManager.Instance.InvokeIfRequired(() => AccountManager.Instance.AccountsView.RefreshObjects(Updated));
+                var updated = new List<Account>();
+                foreach (var account in AccountManager.AccountsList)
+                {
+                    if (!statuses.TryGetValue(account.UserID, out var status)) continue;
+                    account.Presence = status;
+                    updated.Add(account);
+                }
+                if (updated.Count > 0) AccountManager.Instance.AccountsView.RefreshObjects(updated);
+            });
         }
 
-        public static async Task<Dictionary<long, UserPresence>> GetPresence(params long[] UserIds)
+        public static Task<Dictionary<long, UserPresence>> GetPresence(params long[] UserIds) =>
+            GetPresence(AccountManager.LastValidAccount, UserIds);
+
+        private static async Task<Dictionary<long, UserPresence>> GetPresence(Account viewer, long[] userIds)
         {
-            if (!Utilities.IsConnectedToInternet()) return null;
+            if (userIds.Length == 0) return new Dictionary<long, UserPresence>();
 
-            var Dict = new Dictionary<long, UserPresence>();
-            var Response = await PresenceClient.PostAsync(new RestRequest("v1/presence/users", Method.Post).AddJsonBody(new { userIds = UserIds }));
-
-            if (Response.IsSuccessful && JsonConvert.DeserializeObject(Response.Content) is JObject Data && Data.ContainsKey("userPresences"))
+            const string path = "v1/presence/users";
+            var request = viewer?.MakeRequest(path, Method.Post) ?? new RestRequest(path, Method.Post);
+            request.Timeout = 10000;
+            request.AddStringBody(JsonConvert.SerializeObject(new { userIds }), DataFormat.Json);
+            try
             {
-                foreach (var Presence in Data["userPresences"].ToObject<List<UserPresence>>())
-                    Dict.Add(Presence.userId, Presence);
+                var response = await PresenceClient.ExecuteAsync(request);
+                if (!response.IsSuccessful || string.IsNullOrWhiteSpace(response.Content)) return null;
 
-                return Dict;
+                var entries = JObject.Parse(response.Content)["userPresences"] as JArray;
+                if (entries == null) return null;
+
+                var statuses = new Dictionary<long, UserPresence>();
+                foreach (var entry in entries)
+                {
+                    var status = entry.ToObject<UserPresence>();
+                    if (status != null && status.userId > 0) statuses[status.userId] = status;
+                }
+                return statuses;
             }
-
-            return null;
+            catch (Exception ex) when (ex is JsonException || ex is System.Net.Http.HttpRequestException || ex is OperationCanceledException)
+            {
+                return null;
+            }
         }
 
-        public static async Task<UserPresence> GetPresenceSingular(long UserId) => ((await GetPresence(UserId)) is Dictionary<long, UserPresence> Dict && Dict.ContainsKey(UserId)) ? Dict[UserId] : null;
+        public static async Task<UserPresence> GetPresenceSingular(long UserId, Account viewer = null)
+        {
+            var statuses = await GetPresence(viewer ?? AccountManager.LastValidAccount, new[] { UserId });
+            return statuses != null && statuses.TryGetValue(UserId, out var status) ? status : null;
+        }
     }
 
     public class UserPresence

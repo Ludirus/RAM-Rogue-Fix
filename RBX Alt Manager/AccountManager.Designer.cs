@@ -204,9 +204,9 @@ namespace RBX_Alt_Manager
             // JoinServer
             // 
             this.JoinServer.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.JoinServer.Location = new System.Drawing.Point(503, 67);
+            this.JoinServer.Location = new System.Drawing.Point(504, 67);
             this.JoinServer.Name = "JoinServer";
-            this.JoinServer.Size = new System.Drawing.Size(198, 23);
+            this.JoinServer.Size = new System.Drawing.Size(197, 23);
             this.JoinServer.TabIndex = 4;
             this.JoinServer.Text = "Join Server";
             this.JoinServer.UseVisualStyleBackColor = true;
@@ -215,9 +215,9 @@ namespace RBX_Alt_Manager
             // SetDescription
             // 
             this.SetDescription.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.SetDescription.Location = new System.Drawing.Point(503, 236);
+            this.SetDescription.Location = new System.Drawing.Point(504, 236);
             this.SetDescription.Name = "SetDescription";
-            this.SetDescription.Size = new System.Drawing.Size(133, 23);
+            this.SetDescription.Size = new System.Drawing.Size(129, 23);
             this.SetDescription.TabIndex = 12;
             this.SetDescription.Text = "Set Description";
             this.SetDescription.UseVisualStyleBackColor = true;
@@ -242,7 +242,7 @@ namespace RBX_Alt_Manager
             this.Follow.Size = new System.Drawing.Size(65, 23);
             this.Follow.TabIndex = 8;
             this.Follow.Text = "Follow";
-            this.SaveTooltip.SetToolTip(this.Follow, "Follows a user into their game.");
+            this.SaveTooltip.SetToolTip(this.Follow, "Join the user's game with the selected account.");
             this.Follow.UseVisualStyleBackColor = true;
             this.Follow.Click += new System.EventHandler(this.Follow_Click);
             // 
@@ -250,7 +250,7 @@ namespace RBX_Alt_Manager
             // 
             this.LabelUserID.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.LabelUserID.AutoSize = true;
-            this.LabelUserID.Location = new System.Drawing.Point(505, 101);
+            this.LabelUserID.Location = new System.Drawing.Point(504, 101);
             this.LabelUserID.Name = "LabelUserID";
             this.LabelUserID.Size = new System.Drawing.Size(55, 13);
             this.LabelUserID.TabIndex = 1000;
@@ -1028,6 +1028,7 @@ namespace RBX_Alt_Manager
             this.UserID.Name = "UserID";
             this.UserID.Size = new System.Drawing.Size(135, 20);
             this.UserID.TabIndex = 7;
+            this.SaveTooltip.SetToolTip(this.UserID, "Enter the Roblox username, then press Enter or click Follow.");
             // 
             // Alias
             // 

@@ -558,23 +558,26 @@ namespace RBX_Alt_Manager
                     Control.Enabled = !PasswordPanel.Visible;
         }
 
-        public static bool GetUserID(string Username, out long UserId, out RestResponse response)
+        public static bool GetUserID(string Username, out long UserId, out RestResponse response, Account viewer = null)
         {
-            RestRequest request = LastValidAccount?.MakeRequest("v1/usernames/users", Method.Post) ?? new RestRequest("v1/usernames/users", Method.Post);
-            request.AddJsonBody(new { usernames = new string[] { Username } });
-
-            response = UsersClient.Execute(request);
-
-            if (response.StatusCode == HttpStatusCode.OK && response.Content.TryParseJson(out JObject UserData) && UserData.ContainsKey("data") && UserData["data"].Count() >= 1)
-            {
-                UserId = UserData["data"]?[0]?["id"].Value<long>() ?? -1;
-
-                return true;
-            }
-
+            const string path = "v1/usernames/users";
+            var request = (viewer ?? LastValidAccount)?.MakeRequest(path, Method.Post) ?? new RestRequest(path, Method.Post);
+            request.Timeout = 10000;
+            request.AddStringBody(JsonConvert.SerializeObject(new { usernames = new[] { Username?.Trim() } }), DataFormat.Json);
             UserId = -1;
+            response = null;
+            try
+            {
+                response = UsersClient.Execute(request);
+                if (!response.IsSuccessful || string.IsNullOrWhiteSpace(response.Content)) return false;
 
-            return false;
+                var users = JObject.Parse(response.Content)["data"] as JArray;
+                return users?.First is JObject user && long.TryParse(user["id"]?.ToString(), out UserId) && UserId > 0;
+            }
+            catch (Exception ex) when (ex is JsonException || ex is HttpRequestException || ex is OperationCanceledException)
+            {
+                return false;
+            }
         }
 
         public void UpdateAccountView(Account account) =>
@@ -691,6 +694,12 @@ namespace RBX_Alt_Manager
 
             PlaceID.Text = General.Exists("SavedPlaceId") ? General.Get("SavedPlaceId") : "5315046213";
             UserID.Text = General.Exists("SavedFollowUser") ? General.Get("SavedFollowUser") : string.Empty;
+            UserID.KeyDown += (sender, e) =>
+            {
+                if (e.KeyCode != Keys.Enter) return;
+                e.SuppressKeyPress = true;
+                Follow.PerformClick();
+            };
 
             if (!Developer.Get<bool>("DevMode"))
             {
@@ -834,6 +843,8 @@ namespace RBX_Alt_Manager
             AccountsView.CellEditActivation = ObjectListView.CellEditActivateMode.DoubleClick;
 
             Controls.ApplyTheme();
+            SaveTooltip.BackColor = ThemeEditor.FormsBackground;
+            SaveTooltip.ForeColor = ThemeEditor.FormsForeground;
 
             afform.ApplyTheme();
             ServerListForm.ApplyTheme();
@@ -1016,7 +1027,7 @@ namespace RBX_Alt_Manager
                 string User = request.QueryString["Username"]; if (string.IsNullOrEmpty(User)) return Reply("Invalid Username Parameter", false);
 
                 if (!GetUserID(User, out long UserId, out var Response))
-                    return Reply($"[{Response.StatusCode} {Response.StatusDescription}] Failed to get UserId: {Response.Content}", false);
+                    return Reply("Failed to look up the username.", false);
 
                 account.JoinServer(UserId, "", true);
 
@@ -1276,9 +1287,10 @@ namespace RBX_Alt_Manager
             if (input == "/UC") return;
 
             var lines = input.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Where(line => !string.IsNullOrWhiteSpace(line)).ToArray();
+                .Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
             string previousTitle = Text;
             bulkUserPassToolStripMenuItem.Enabled = false;
+            Add.Enabled = false;
             try
             {
                 for (int i = 0; i < lines.Length; i++)
@@ -1304,6 +1316,7 @@ namespace RBX_Alt_Manager
                 {
                     Text = previousTitle;
                     bulkUserPassToolStripMenuItem.Enabled = true;
+                    Add.Enabled = true;
                 }
             }
         }
@@ -1373,55 +1386,85 @@ namespace RBX_Alt_Manager
             if (!PlaceTimer.Enabled)
                 _ = Task.Run(() => AddRecentGame(new Game(PlaceId)));
 
-            CancelLaunching();
-
             string jobId = VIPServer ? JobID.Text.Substring(4) : JobID.Text;
+            await LaunchSelectionAsync(PlaceId, jobId, false, VIPServer);
+        }
+
+        private async void Follow_Click(object sender, EventArgs e) => await LaunchSelectionAsync(0, "", true, false);
+
+        private async Task LaunchSelectionAsync(long target, string jobId, bool followUser, bool vipServer)
+        {
             var accounts = AccountsView.SelectedObjects.Cast<Account>().ToList();
+            string title = followUser ? "Follow" : "Join Game";
+            if (accounts.Count == 0)
+            {
+                Utilities.ShowMessage("Select an account first.", title);
+                return;
+            }
+
+            var button = followUser ? Follow : JoinServer;
+            string label = button.Text;
+            Follow.Enabled = JoinServer.Enabled = false;
             try
             {
+                if (followUser)
+                {
+                    string username = UserID.Text.Trim();
+                    if (username.Length == 0)
+                    {
+                        Utilities.ShowMessage("Enter a Roblox username.", title);
+                        UserID.Focus();
+                        return;
+                    }
+
+                    button.Text = "Checking...";
+                    RestResponse response = null;
+                    long userId = 0;
+                    if (!await Task.Run(() => GetUserID(username, out userId, out response, accounts[0])))
+                    {
+                        string message = response?.StatusCode == HttpStatusCode.Unauthorized
+                            ? "Roblox rejected this account's session. Sign in again before following."
+                            : response?.IsSuccessful == true ? "Check the username and try again."
+                            : "Could not look up the username. Try again shortly.";
+                        Utilities.ShowMessage(message, title);
+                        return;
+                    }
+
+                    target = userId;
+                    var status = await Presence.GetPresenceSingular(userId, accounts[0]);
+                    if (status?.userPresenceType != UserPresenceType.InGame || !(status.placeId > 0))
+                    {
+                        string message = status == null ? "Roblox could not confirm this user's game status."
+                            : "This user may be offline or have joins disabled.";
+                        if (!Utilities.YesNoPrompt(title, message, "Try following anyway?", false)) return;
+                    }
+                }
+
+                CancelLaunching();
+                button.Text = followUser ? "Following..." : "Joining...";
                 if (accounts.Count > 1)
                 {
                     LauncherToken = new CancellationTokenSource();
-                    await LaunchAccounts(accounts, PlaceId, jobId, false, VIPServer);
+                    await LaunchAccounts(accounts, target, jobId, followUser, vipServer);
                 }
-                else if (accounts.Count == 1)
+                else
                 {
-                    string result = await accounts[0].JoinServer(PlaceId, jobId, false, VIPServer);
-                    if (result != "Success") Utilities.ShowMessage(result);
+                    string result = await accounts[0].JoinServer(target, jobId, followUser, vipServer);
+                    if (result != "Success") Utilities.ShowMessage(result, title);
                 }
             }
             catch (Exception ex)
             {
-                Program.Logger.Error($"[JoinServer] {ex.GetType().Name}");
-                Utilities.ShowMessage("Could not start Roblox. Check your connection and try again.", "Join Game");
+                Program.Logger.Error($"[{title}] {ex.GetType().Name}");
+                Utilities.ShowMessage("Could not start Roblox. Check your connection and try again.", title);
             }
-        }
-
-        private async void Follow_Click(object sender, EventArgs e)
-        {
-            if (!GetUserID(UserID.Text, out long UserId, out var Response))
+            finally
             {
-                Utilities.ShowMessage($"[{Response.StatusCode} {Response.StatusDescription}] Failed to get UserId: {Response.Content}");
-                return;
-            }
-    
-            if (!(await Presence.GetPresenceSingular(UserId) is UserPresence Status && Status.userPresenceType == UserPresenceType.InGame && Status.placeId is long FollowPlaceID && FollowPlaceID > 0) &&
-                !Utilities.YesNoPrompt("Warning", "The user you are trying to follow is not in game or has their joins off", "Do you want to attempt to join anyways?")) return;
-
-            CancelLaunching();
-
-            if (AccountsView.SelectedObjects.Count > 1)
-            {
-                LauncherToken = new CancellationTokenSource();
-
-                await LaunchAccounts(SelectedAccounts, UserId, "", true);
-            }
-            else if (SelectedAccount != null)
-            {
-                string res = await SelectedAccount.JoinServer(UserId, "", true);
-
-                if (!res.Contains("Success"))
-                    Utilities.ShowMessage(res);
+                if (!IsDisposed)
+                {
+                    button.Text = label;
+                    Follow.Enabled = JoinServer.Enabled = true;
+                }
             }
         }
 
@@ -1925,7 +1968,7 @@ namespace RBX_Alt_Manager
 
             Token.Cancel();
             Token.Dispose();
-            if (failures.Count > 0) Utilities.ShowMessage(string.Join("\n", failures), "Join Game");
+            if (failures.Count > 0) Utilities.ShowMessage(string.Join("\n", failures), FollowUser ? "Follow" : "Join Game");
         }
 
         public void NextAccount() => LaunchNext = true;
@@ -2286,8 +2329,8 @@ namespace RBX_Alt_Manager
 
         private void AccountsView_Scroll(object sender, ScrollEventArgs e)
         {
-            if (PresenceCancellationToken != null || !General.Get<bool>("ShowPresence"))
-                PresenceCancellationToken.Cancel();
+            PresenceCancellationToken?.Cancel();
+            if (!General.Get<bool>("ShowPresence")) return;
 
             PresenceCancellationToken = new CancellationTokenSource();
             var Token = PresenceCancellationToken.Token;
