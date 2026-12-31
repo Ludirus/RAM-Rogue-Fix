@@ -182,6 +182,9 @@ namespace RBX_Alt_Manager
             AccountsView.AllColumns.Insert(0, UserBubble);
             SetUserBubbleVisible(General.Get<bool>("ShowUserBubble"));
             this.Rescale();
+            string version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+            VersionLabel.Text = $"v{version}   ·   port by ludus";
+            SaveTooltip.SetToolTip(VersionLabel, Application.ProductVersion);
 
             AccountsList = new List<Account>();
             SelectedAccounts = new List<Account>();
@@ -739,25 +742,6 @@ namespace RBX_Alt_Manager
             if (General.Get<bool>("HideUsernames"))
                 HideUsernamesCheckbox.Checked = true;
 
-            if (General.Get<bool>("CheckForUpdates"))
-            {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                        var release = await UpdateRelease.GetLatestAsync(client);
-                        if (release == null || IsDisposed || Disposing) return;
-                        if (!Utilities.YesNoPrompt("Rogue Account Manager", $"Version {release.DisplayVersion} is available.", "Would you like to update now?")) return;
-
-                        File.Copy(Application.ExecutablePath, AFN, true);
-                        Process.Start(AFN, "-update");
-                        Environment.Exit(1);
-                    }
-                    catch (Exception ex) { Program.Logger.Warn($"[Update] {ex.GetType().Name}"); }
-                });
-            }
-
             if (!General.Get<bool>("DisableAgingAlert"))
                 Username.Renderer = new AccountRenderer();
 
@@ -850,6 +834,13 @@ namespace RBX_Alt_Manager
                 RefreshView();
             }
 
+            var header = new HeaderFormatStyle();
+            header.SetBackColor(ThemeEditor.ButtonsBackground);
+            header.SetForeColor(ThemeEditor.ButtonsForeground);
+            header.Hot.BackColor = ControlPaint.Light(ThemeEditor.ButtonsBackground, 0.08f);
+            header.Pressed.BackColor = ThemeEditor.ButtonsBorder;
+            AccountsView.HeaderUsesThemes = false;
+            AccountsView.HeaderFormatStyle = header;
             AccountsView.HeaderStyle = ThemeEditor.ShowHeaders ? (AccountsView.ShowGroups ? ColumnHeaderStyle.Nonclickable : ColumnHeaderStyle.Clickable) : ColumnHeaderStyle.None;
             AccountsView.CellEditActivation = ObjectListView.CellEditActivateMode.DoubleClick;
 
@@ -860,6 +851,12 @@ namespace RBX_Alt_Manager
             {
                 button.FlatAppearance.MouseOverBackColor = dark ? ControlPaint.Light(background, 0.08f) : ControlPaint.Dark(background, 0.04f);
                 button.FlatAppearance.MouseDownBackColor = dark ? ControlPaint.Light(background, 0.15f) : ControlPaint.Dark(background, 0.09f);
+            }
+            foreach (var menu in new[] { AddAccountsStrip, OpenBrowserStrip })
+            {
+                menu.BackColor = background;
+                menu.ForeColor = ThemeEditor.ButtonsForeground;
+                menu.ShowImageMargin = false;
             }
             SaveTooltip.BackColor = ThemeEditor.FormsBackground;
             SaveTooltip.ForeColor = ThemeEditor.FormsForeground;
@@ -1200,9 +1197,78 @@ namespace RBX_Alt_Manager
             UpdateAccountStatus();
 
             Utilities.EnsureStartMenuShortcut();
+            SetUpdateChecks(General.Get<bool>("CheckForUpdates"));
 
             if (AccountControl.Get<bool>("StartOnLaunch"))
                 LaunchNexus.PerformClick();
+        }
+
+        private bool checkingUpdates;
+        private string notifiedVersion;
+        private Form updateWindow;
+
+        internal void SetUpdateChecks(bool enabled)
+        {
+            UpdateTimer.Enabled = enabled;
+            if (enabled) UpdateTimer_Tick(this, EventArgs.Empty);
+            else updateWindow?.Close();
+        }
+
+        private async void UpdateTimer_Tick(object sender, EventArgs e)
+        {
+            if (checkingUpdates || !UpdateTimer.Enabled || IsDisposed || Disposing) return;
+            checkingUpdates = true;
+            try
+            {
+                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+                var release = await UpdateRelease.GetLatestAsync(client);
+                if (IsDisposed || Disposing || !UpdateTimer.Enabled || release == null || release.DisplayVersion == notifiedVersion) return;
+                updateWindow?.Close();
+                ShowUpdateWindow(release);
+                notifiedVersion = release.DisplayVersion;
+            }
+            catch (Exception ex) { Program.Logger.Warn($"[Update] {ex.GetType().Name}"); }
+            finally { checkingUpdates = false; }
+        }
+
+        private void ShowUpdateWindow(UpdateRelease release)
+        {
+            var window = new Form
+            {
+                Text = "Update available",
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent,
+                ShowInTaskbar = false,
+                ShowIcon = false,
+                MinimizeBox = false,
+                MaximizeBox = false,
+                ClientSize = new Size(320, 96),
+                BackColor = ThemeEditor.FormsBackground,
+                ForeColor = ThemeEditor.FormsForeground
+            };
+            var label = new Label { Text = $"Version {release.DisplayVersion} is available.", Bounds = new Rectangle(14, 10, 292, 32), TextAlign = ContentAlignment.MiddleLeft };
+            var later = new Button { Text = "Later", Bounds = new Rectangle(94, 54, 100, 28) };
+            var update = new Button { Text = "Update", Bounds = new Rectangle(206, 54, 100, 28) };
+            later.Click += (sender, args) => window.Close();
+            update.Click += (sender, args) =>
+            {
+                try
+                {
+                    string path = Path.Combine(Environment.CurrentDirectory, "Auto Update.exe");
+                    File.Copy(Application.ExecutablePath, path, true);
+                    Process.Start(path, "-update");
+                    Environment.Exit(1);
+                }
+                catch (Exception ex) { Utilities.ShowMessage(window, ex.Message, "Update", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            };
+            window.Controls.AddRange(new Control[] { label, later, update });
+            window.CancelButton = later;
+            window.Rescale();
+            window.Controls.ApplyTheme();
+            SetDarkBar(window.Handle);
+            window.FormClosed += (sender, args) => updateWindow = null;
+            updateWindow = window;
+            window.Show(this);
         }
 
         public bool UpdateMultiRoblox()
@@ -1704,6 +1770,7 @@ namespace RBX_Alt_Manager
                 return;
             }
 
+            UpdateTimer.Stop();
             CancelLaunching();
             ReleaseMultiRoblox();
             AltManagerWS?.Stop();
@@ -1912,6 +1979,29 @@ namespace RBX_Alt_Manager
                     UpdateAccountStatus();
                 }
             }
+        }
+
+        private readonly HashSet<long> activePurchases = new HashSet<long>();
+
+        private async void buyRogueLineageToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            var accounts = AccountsView.SelectedObjects.Cast<Account>().Where(account => !activePurchases.Contains(account.UserID)).ToList();
+            if (accounts.Count == 0) return;
+            string selection = accounts.Count == 1
+                ? (HideUsernamesCheckbox.Checked ? "the selected account" : accounts[0].Username)
+                : $"{accounts.Count} selected accounts";
+            string message = $"Buy Rogue Lineage for {selection}?\n\nThis will spend Robux on each account that can purchase access.";
+            if (Utilities.ShowMessage(this, message, "Buy Rogue Lineage", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+
+            await Task.WhenAll(accounts.Select(async account =>
+            {
+                if (!activePurchases.Add(account.UserID)) return;
+                try
+                {
+                    await new AccountBrowser().OpenAccountBrowserSafeAsync(account, RogueLineage.Url, null, RogueLineage.PurchaseAsync);
+                }
+                finally { activePurchases.Remove(account.UserID); }
+            }));
         }
 
         private void customURLToolStripMenuItem_Click(object sender, EventArgs e)

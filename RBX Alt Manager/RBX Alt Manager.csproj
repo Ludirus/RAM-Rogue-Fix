@@ -27,7 +27,7 @@
     <UpdateRequired>false</UpdateRequired>
     <MapFileExtensions>true</MapFileExtensions>
     <ApplicationRevision>0</ApplicationRevision>
-    <ReleaseVersion>1.2.0</ReleaseVersion>
+    <ReleaseVersion>1.0.0</ReleaseVersion>
     <ApplicationVersion>$(ReleaseVersion).%2a</ApplicationVersion>
     <BuildTimestamp Condition="'$(BuildTimestamp)' == ''">$([System.DateTime]::UtcNow.ToString("yyyyMMddHHmmss"))</BuildTimestamp>
     <IsWebBootstrapper>false</IsWebBootstrapper>
@@ -497,6 +497,7 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Classes\Server.cs" />
     <Compile Include="Classes\UpdateRelease.cs" />
+    <Compile Include="Classes\RogueLineage.cs" />
     <Compile Include="Forms\ServerList.cs">
       <SubType>Form</SubType>
     </Compile>

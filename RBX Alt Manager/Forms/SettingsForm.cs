@@ -95,6 +95,7 @@ namespace RBX_Alt_Manager.Forms
             if (!SettingsLoaded) return;
 
             AccountManager.General.Set("CheckForUpdates", AutoUpdateCB.Checked ? "true" : "false");
+            AccountManager.Instance.SetUpdateChecks(AutoUpdateCB.Checked);
             AccountManager.IniSettings.Save("RAMSettings.ini");
         }
 

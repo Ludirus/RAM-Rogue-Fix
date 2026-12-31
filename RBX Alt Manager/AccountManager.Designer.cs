@@ -74,6 +74,8 @@ namespace RBX_Alt_Manager
             this.ArgumentsB = new System.Windows.Forms.Button();
             this.CurrentPlace = new System.Windows.Forms.Label();
             this.AccountStatusLabel = new System.Windows.Forms.Label();
+            this.VersionLabel = new System.Windows.Forms.Label();
+            this.UpdateTimer = new System.Windows.Forms.Timer(this.components);
             this.CheckSessionButton = new System.Windows.Forms.Button();
             this.LabelPlaceID = new System.Windows.Forms.Label();
             this.PlaceTimer = new System.Windows.Forms.Timer(this.components);
@@ -82,6 +84,7 @@ namespace RBX_Alt_Manager
             this.customURLToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.URLJSToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.joinGroupToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.buyRogueLineageToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.SaveToAccount = new System.Windows.Forms.Button();
             this.SaveTooltip = new System.Windows.Forms.ToolTip(this.components);
             this.ShuffleIcon = new System.Windows.Forms.PictureBox();
@@ -528,9 +531,11 @@ namespace RBX_Alt_Manager
             this.OpenBrowserStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.customURLToolStripMenuItem,
             this.URLJSToolStripMenuItem,
-            this.joinGroupToolStripMenuItem});
+            this.joinGroupToolStripMenuItem,
+            this.buyRogueLineageToolStripMenuItem});
             this.OpenBrowserStrip.Name = "OpenBrowserStrip";
-            this.OpenBrowserStrip.Size = new System.Drawing.Size(161, 70);
+            this.OpenBrowserStrip.Size = new System.Drawing.Size(235, 92);
+            this.OpenBrowserStrip.ShowItemToolTips = true;
             // 
             // customURLToolStripMenuItem
             // 
@@ -552,6 +557,10 @@ namespace RBX_Alt_Manager
             this.joinGroupToolStripMenuItem.Size = new System.Drawing.Size(160, 22);
             this.joinGroupToolStripMenuItem.Text = "Join Group";
             this.joinGroupToolStripMenuItem.Click += new System.EventHandler(this.joinGroupToolStripMenuItem_Click);
+            this.buyRogueLineageToolStripMenuItem.Name = "buyRogueLineageToolStripMenuItem";
+            this.buyRogueLineageToolStripMenuItem.Text = "Buy Rogue Lineage (Have Robux)";
+            this.buyRogueLineageToolStripMenuItem.ToolTipText = "Purchase access for the selected accounts";
+            this.buyRogueLineageToolStripMenuItem.Click += new System.EventHandler(this.buyRogueLineageToolStripMenuItem_Click);
             // 
             // SaveToAccount
             // 
@@ -1064,9 +1073,16 @@ namespace RBX_Alt_Manager
             this.AccountStatusLabel.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             this.AccountStatusLabel.Location = new System.Drawing.Point(13, 303);
             this.AccountStatusLabel.Name = "AccountStatusLabel";
-            this.AccountStatusLabel.Size = new System.Drawing.Size(485, 23);
+            this.AccountStatusLabel.Size = new System.Drawing.Size(296, 23);
             this.AccountStatusLabel.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             this.AccountStatusLabel.AutoEllipsis = true;
+            this.VersionLabel.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
+            this.VersionLabel.Location = new System.Drawing.Point(315, 303);
+            this.VersionLabel.Name = "VersionLabel";
+            this.VersionLabel.Size = new System.Drawing.Size(183, 23);
+            this.VersionLabel.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
+            this.UpdateTimer.Interval = 900000;
+            this.UpdateTimer.Tick += new System.EventHandler(this.UpdateTimer_Tick);
             this.CheckSessionButton.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
             this.CheckSessionButton.Location = new System.Drawing.Point(504, 303);
             this.CheckSessionButton.Name = "CheckSessionButton";
@@ -1077,6 +1093,7 @@ namespace RBX_Alt_Manager
             this.CheckSessionButton.Click += new System.EventHandler(this.CheckSessionButton_Click);
             this.ClientSize = new System.Drawing.Size(784, 340);
             this.Controls.Add(this.AccountStatusLabel);
+            this.Controls.Add(this.VersionLabel);
             this.Controls.Add(this.CheckSessionButton);
             this.Controls.Add(this.Remove);
             this.Controls.Add(this.Add);
@@ -1165,6 +1182,8 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.Button ArgumentsB;
         private System.Windows.Forms.Label CurrentPlace;
         private System.Windows.Forms.Label AccountStatusLabel;
+        private System.Windows.Forms.Label VersionLabel;
+        private System.Windows.Forms.Timer UpdateTimer;
         private System.Windows.Forms.Button CheckSessionButton;
         private System.Windows.Forms.Label LabelPlaceID;
         private System.Windows.Forms.Timer PlaceTimer;
@@ -1207,6 +1226,7 @@ namespace RBX_Alt_Manager
         private System.Windows.Forms.ToolStripMenuItem customURLToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem URLJSToolStripMenuItem;
         private System.Windows.Forms.ToolStripMenuItem joinGroupToolStripMenuItem;
+        private System.Windows.Forms.ToolStripMenuItem buyRogueLineageToolStripMenuItem;
         private System.Windows.Forms.Panel PasswordPanel;
         private System.Windows.Forms.TextBox PasswordTextBox;
         private System.Windows.Forms.Label AccessLabel;
